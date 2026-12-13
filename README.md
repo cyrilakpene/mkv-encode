@@ -42,6 +42,31 @@ To remove the package later:
 sudo apt remove mkv-encode
 ```
 
+Release assets include a SHA-256 manifest. Verify the downloaded package before
+installing:
+
+```bash
+sha256sum --check SHA256SUMS
+```
+
+The checksum detects corruption but does not authenticate who published it.
+For authenticity, verify the detached GPG signature on `SHA256SUMS` when the
+maintainer provides one, using a maintainer public key obtained through a
+separately trusted channel:
+
+```bash
+gpg --verify SHA256SUMS.asc SHA256SUMS
+```
+
+Maintainers can create the detached signature with their release-signing key:
+
+```bash
+gpg --armor --detach-sign SHA256SUMS
+```
+
+Upload both `SHA256SUMS` and `SHA256SUMS.asc` to the GitHub release. Protect the
+private signing key and never store it in the repository or workflow logs.
+
 ### Build from source
 
 Run the package builder on a Debian-based system:
@@ -71,6 +96,8 @@ Template configurations are installed at `/usr/share/mkv-encode/templates/config
 - Entry point: `/usr/bin/mkv-encode`
 
 Review the reported session status and log output after a run. If an encode target already exists, use the existing-entry prompt to edit, overwrite, or skip it deliberately.
+
+See [Troubleshooting](docs/TROUBLESHOOTING.md) for common path, dependency, preview, and packaging issues. See [Optional quality comparison](docs/QUALITY_COMPARISON.md) for VMAF, SSIM, and PSNR examples and their limitations.
 
 ## Testing
 
