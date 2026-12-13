@@ -1,0 +1,283 @@
+#!/usr/bin/python3 -B
+
+import sys
+import os
+import pwd
+from typing import Literal
+
+# SUDO MODE POLICY DEFINITION TYPE
+# This type alias defines the allowed execution mode rules for privilege enforcement,
+# supporting mandatory root execution, explicit prohibition, or permissive bypass.
+SudoMode = Literal["require", "forbid", "allow"]
+
+
+# PRIVILEGE POLICY ENFORCEMENT ENGINE
+# This utility evaluates the process effective user ID against the configured
+# sudo mode policy, enforcing administrative boundaries and terminating execution
+# if the security context rules are violated.
+# [>] EXECUTING PRIVILEGE POLICY ENFORCEMENT
+def enforce_privilege_policy(sudo_mode: SudoMode) -> None:
+    """
+    Evaluates the process effective user ID against the configured sudo mode policy.
+
+    Args:
+        sudo_mode: Execution mode rule ("require", "forbid", or "allow").
+    """
+    # EFFECTIVE USER ID RESOLUTION
+    # Determines whether the current process is running with root privileges.
+    is_root = os.geteuid() == 0
+
+    # REQUIRE PRIVILEGE GATE EVALUATION
+    # Checks if root execution is mandatory under the current policy,
+    # writing an error and terminating if privileges are insufficient.
+    if sudo_mode == "require" and not is_root:
+        sys.stderr.write(
+            "[!] Access Denied: This script must be executed as root or with 'sudo'.\n"
+        )
+        sys.exit(1)
+
+    # FORBID PRIVILEGE GATE EVALUATION
+    # Checks if root execution is strictly prohibited under the current policy,
+    # writing an error and terminating if running as root.
+    if sudo_mode == "forbid" and is_root:
+        sys.stderr.write(
+            "[!] Access Denied: This script must NOT be executed as root or with 'sudo'.\n"
+        )
+        sys.exit(1)
+
+
+# INVOKING USER RESOLUTION ENGINE
+# This utility identifies the original invoking user by cascading through
+# environmental metadata and falling back to active POSIX user database queries.
+# [>] EXECUTING INVOKING USER RESOLUTION
+def resolve_invoking_user() -> str:
+    """
+    Resolves the original invoking user identity using environment variables
+    and POSIX database fallbacks.
+
+    Returns:
+        str: The resolved username.
+    """
+    # ENVIRONMENT CASCADE & POSIX FALLBACK EVALUATION
+    # Evaluates sudo execution metadata and standard user environment variables,
+    # falling back to querying the system user ID database if necessary.
+    return (
+        os.environ.get("SUDO_USER")
+        or os.environ.get("USER")
+        or pwd.getpwuid(os.getuid()).pw_name
+    )
+
+
+# USER METADATA FETCH & POSIX DATABASE QUERY ENGINE
+# This utility queries the system password database to retrieve account metadata
+# for a target username. By trapping missing user lookup failures, it ensures
+# graceful error logging and controlled execution termination.
+# [>] EXECUTING USER METADATA FETCH
+def fetch_user_metadata(username: str) -> pwd.struct_passwd:
+    """
+    Queries the system pwd database to retrieve metadata for a given username.
+
+    Args:
+        username: The target username string to search.
+
+    Returns:
+        pwd.struct_passwd: System user account details.
+    """
+    # POSIX DATABASE QUERY INVOCATION
+    # Attempts to look up the target username in the system password database.
+    try:
+        return pwd.getpwnam(username)
+    except KeyError as e:
+        # KEYERROR RECOVERY & TERMINAL EXIT
+        # Handles missing user entries by writing a descriptive error message
+        # directly to stderr and terminating execution.
+        sys.stderr.write(f"[!] Critical Security Context Error: User not found: {e}\n")
+        sys.exit(1)
+
+
+# SECURITY CONTEXT INITIALIZATION & ORCHESTRATION ENGINE
+# This utility orchestrates the security verification pipeline by sequentially enforcing
+# execution privilege rules, resolving the invoking user identity, and retrieving
+# system account metadata, while cleanly handling runtime exceptions.
+# [>] EXECUTING SECURITY CONTEXT INITIALIZATION
+def initialize_security_context(
+    sudo_mode: SudoMode = "forbid",
+) -> tuple[str, pwd.struct_passwd]:
+    """Initializes and verifies the process execution context.
+
+    Args:
+        sudo_mode: Execution mode rule ("require", "forbid", or "allow").
+
+    Returns:
+        tuple[str, pwd.struct_passwd]: (ORIGINAL_USER, USER_INFO) containing
+        the username and its pwd structure metadata.
+    """
+    try:
+        # PRIVILEGE POLICY ENFORCEMENT
+        # Evaluates process execution rights against the configured sudo mode rule.
+        # [>] ENFORCING PRIVILEGE POLICY
+        enforce_privilege_policy(sudo_mode)
+
+        # INVOKING USER IDENTIFICATION
+        # Resolves the true user invoking the process via environment and database fallbacks.
+        # [>] RESOLVING INVOKING USER
+        original_user = resolve_invoking_user()
+
+        # SYSTEM METADATA ACQUISITION
+        # Queries the POSIX password database to retrieve account details for the user.
+        # [>] FETCHING SYSTEM METADATA
+        user_info = fetch_user_metadata(original_user)
+
+        # CONTEXT MANIFEST RETURN
+        # Returns the validated username and its corresponding password database structure.
+        return original_user, user_info
+
+    except SystemExit:
+        # SYSTEM EXIT PASS-THROUGH
+        # Cleanly re-raises explicit termination requests originating from privilege or lookup gates.
+        raise
+    except Exception as e:
+        # UNEXPECTED ERROR TRAP & TERMINATION
+        # Catches unforeseen low-level execution exceptions, writes to stderr, and exits.
+        sys.stderr.write(f"[!] Unexpected error during initialization: {e}\n")
+        sys.exit(1)
+
+
+# PATH EXPANSION & TILDE RESOLUTION ENGINE
+# This utility expands tilde (~) home directory shortcuts across production and development paths.
+# By safely handling optional target inputs and leveraging operating system user expansion rules,
+# it ensures accurate and reliable file system path resolution.
+# [>] EXECUTING PATH EXPANSION & RESOLUTION
+def expand_paths(prod_path: str, dev_path: str | None = None) -> tuple[str, str | None]:
+    """
+    Expands tilde (~) shortcuts across both potential target paths.
+
+    Args:
+        prod_path: The primary production file system path string requiring tilde expansion.
+        dev_path: Optional secondary development file system path string.
+
+    Returns:
+        tuple[str, str | None]: A tuple containing the expanded production path
+        and the optionally expanded development path.
+    """
+    # DEV PATH CONDITIONAL EXPANSION
+    # Checks if a development path is provided, expanding its tilde shortcut if present;
+    # otherwise, preserves the None default value.
+    expanded_dev = os.path.expanduser(dev_path) if dev_path else None
+
+    # PRODUCTION PATH EXPANSION
+    # Unconditionally expands tilde shortcuts in the primary production path string.
+    expanded_prod = os.path.expanduser(prod_path)
+
+    # PATH MANIFEST RETURN
+    # Returns the fully resolved path tuple for downstream file operations.
+    return expanded_prod, expanded_dev
+
+
+# PATH RESOLUTION & FILESYSTEM VERIFICATION ENGINE
+# This utility verifies file system path existence to select between development
+# and production targets. By prioritizing local development overrides if present,
+# it ensures correct configuration path fallback behavior.
+# [>] EXECUTING TARGET PATH RESOLUTION
+def resolve_target_path(expanded_prod: str, expanded_dev: str | None) -> str:
+    """
+    Verifies filesystem existence and selects the development or production path.
+
+    Args:
+        expanded_prod: The primary production file system path string.
+        expanded_dev: Optional secondary development file system path string.
+
+    Returns:
+        str: The resolved file system path string (prioritizing existing dev paths over production).
+    """
+    # DEVELOPMENT PATH PRIORITY CHECK
+    # Checks if a development path was provided and verified to exist on the filesystem,
+    # returning it immediately if found.
+    if expanded_dev and os.path.exists(expanded_dev):
+        return expanded_dev
+
+    # PRODUCTION PATH FALLBACK
+    # Defaults to the production path if no valid development override exists.
+    return expanded_prod
+
+
+# SYSTEM PATH INJECTION & IDEMPOTENT RESOLUTION ENGINE
+# This utility ensures target directories are prioritized at the head of Python's module search path.
+# By performing idempotent checks against sys.path[0], it prevents duplicate entries while
+# guaranteeing immediate module import precedence for synthesis or runtime execution.
+# [>] EXECUTING SYSTEM PATH INJECTION
+def inject_path(target_path: str) -> None:
+    """
+    Checks the leading index of sys.path and injects the target path idempotently.
+
+    Args:
+        target_path: The file system directory path string to inject into Python's search path.
+    """
+    # SYS.PATH PRECEDENCE CHECK & IDEMPOTENT INSERTION
+    # Verifies whether the target path already occupies the primary index (sys.path[0]).
+    # If not, inserts it cleanly at the head of the list to guarantee highest import priority.
+    if sys.path[0] != target_path:
+        sys.path.insert(0, target_path)
+
+
+# ENVIRONMENT PREPARATION & RUNTIME BOOTSTRAP ENGINE
+# This utility orchestrates environment configuration by expanding file paths,
+# resolving development overrides against production fallbacks, and idempotently
+# injecting the selected target into Python's module search path.
+# [>] EXECUTING ENVIRONMENT PREPARATION & BOOTSTRAP
+def prepare_environment(prod_path: str, dev_path: str | None = None) -> None:
+    """
+    Dynamically configures sys.path to prioritize a local development
+    path over a production fallback.
+
+    Args:
+        prod_path: The primary production directory path string.
+        dev_path: Optional secondary development directory path string for local overrides.
+    """
+    # PATH EXPANSION & RESOLUTION INVOCATION
+    # Expands tilde shortcuts across both production and development paths
+    # and selects the appropriate target based on filesystem existence.
+    expanded_prod, expanded_dev = expand_paths(prod_path, dev_path)
+    target_path = resolve_target_path(expanded_prod, expanded_dev)
+
+    # SYS.PATH INJECTION & BOOTSTRAP FINALIZATION
+    # Injects the resolved target path into Python's module search path
+    # to guarantee correct import prioritization.
+    inject_path(target_path)
+
+
+# SECURITY CONTEXT GATE: PRIVILEGE & IDENTITY RESOLUTION
+# We initialize the security pipeline to enforce root execution prerequisites
+# and resolve the real invoking user metadata before continuing execution.
+# [>] RESOLVING SECURITY CONTEXT
+_user, _user_info = initialize_security_context()
+
+# ENVIRONMENT RESOLUTION PIPELINE: MODULE PATH INJECTION
+# We configure sys.path dynamically, attempting to mount the local development
+# workspace first before falling back to the standard production installation.
+# [>] PREPARING EXECUTION ENVIRONMENT
+prepare_environment(prod_path="/usr/lib/mkv-encode")
+
+# PACKAGE ORCHESTRATION HANDOFF
+# To maintain a clean separation of concerns, this entry point contains zero
+# business logic. It performs a "Late Import" of the processor engine,
+# ensuring that the entire 'source' package is resolved only after the
+# environment-specific sys.path has been successfully prepared.
+try:
+    from processor import main  # type: ignore[import-not-found]
+except ImportError as e:
+    # CRITICAL FAILURE HANDLING
+    # If the 'src' package cannot be resolved, we provide a high-visibility
+    # diagnostic report before exiting. This prevents silent failures
+    # which are difficult to debug in a headless Debian environment.
+    sys.stderr.write(
+        f"[!] Architecture Error: The 'mkv-encode' package could not be resolved.\n"
+    )
+    sys.stderr.write(f"[!] Dependency Missing: {e}\n")
+    sys.exit(1)
+
+if __name__ == "__main__":
+    # EXECUTION PIPELINE INITIATION
+    # Once the environment is validated and the engine is imported,
+    # control is passed to the processor's main execution loop.
+    main()

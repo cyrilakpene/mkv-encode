@@ -1,0 +1,14 @@
+Package: mkv-encode
+Version: 1.0.0
+Section: utils
+Priority: optional
+Architecture: all
+Maintainer: Cyril Sokope <cyrilakpene@gmail.com>
+Depends: python3 (>= 3.10), ffmpeg, x265, mpv
+Homepage: https://github.com/cyril/kali_linux
+Description: Professional-grade CLI orchestrator for media encoding
+ An advanced interactive command-line utility designed to streamline x265/HEVC 
+ video encoding workflows. It features automated heuristic telemetry and optimization 
+ reports, temporal preview rendering with MPV, and deep parameter tuning to achieve 
+ optimal bitrate efficiency and pristine visual fidelity for media archives.
+

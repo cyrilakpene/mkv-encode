@@ -1,0 +1,10 @@
+#!/bin/bash
+set -e
+
+if [ "$1" = "remove" ] || [ "$1" = "deconfigure" ]; then
+	echo "Starting mkv-encode removal sequence..."
+	# dpkg handles removing files under /usr/bin and /usr/lib automatically.
+	# Add manual cleanup here ONLY for untracked runtime logs or local state files if needed.
+fi
+
+exit 0

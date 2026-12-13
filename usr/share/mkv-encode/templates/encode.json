@@ -1,0 +1,14 @@
+{
+  "category": {
+    "movie": { "identity": {} },
+    "series": { "identity": {} },
+    "mini-series": { "identity": {} },
+    "short": { "identity": {} }
+  },
+  "encodes": {
+    "movie": {},
+    "series": {},
+    "mini-series": {},
+    "short": {}
+  }
+}
