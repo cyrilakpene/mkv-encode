@@ -6,3 +6,6 @@ dist/
 *.egg-info/
 .venv/
 venv/
+.coverage
+htmlcov/
+.pytest_cache/
