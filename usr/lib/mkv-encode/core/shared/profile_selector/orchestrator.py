@@ -1,7 +1,7 @@
 from collections.abc import Callable
 
 from .registry import ACRONYMS  # type: ignore[import-not-found]
-from .constants import MenuConfig, UIConfig  # type: ignore[import-not-found]
+from .constants import MenuConfig, UIConfig, RouterOptions  # type: ignore[import-not-found]
 
 
 # SYSTEM UTILITIES SUBSYSTEM: PROFILE SELECTION PROMPT ORCHESTRATION
@@ -31,7 +31,7 @@ def prompt_profile_selection(
 
     # MENU CONFIGURATION INITIALIZATION
     # Initializes MenuConfig with explicit template blueprints, critical enforcement, and layout configurations.
-    config = MenuConfig(
+    menu_cfg = MenuConfig(
         options=profile_options,
         title=f"{root_key.replace('_', ' ').upper()} PIPELINE",
         critical=True,
@@ -44,7 +44,17 @@ def prompt_profile_selection(
         ),
     )
 
+    # ROUTER WRAPPER CONFIGURATION
+    # Wraps the profile selection menu in RouterOptions with returns_value=True so a chosen profile
+    # resolves immediately back through the router lifecycle.
+    router_opts = RouterOptions(
+        options=profile_options,
+        is_main_menu=True,
+        returns_value=True,
+        controller_config=menu_cfg,
+    )
+
     # MENU EXECUTION & STRATEGY DISPATCH
-    # Executes the interactive menu configuration pipeline to capture user profile selection.
-    selected_profile: str | None = config.execute()
+    # Executes the router-backed menu configuration pipeline to capture user profile selection.
+    selected_profile: str | None = router_opts.execute()
     return selected_profile

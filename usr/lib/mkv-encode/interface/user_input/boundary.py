@@ -64,7 +64,13 @@ def enforce_boundaries(v: Any, field: dict[str, Any]) -> None:
             c["name"] if isinstance(c, dict) and "name" in c else c for c in choices
         ]
 
-        if v not in normalized_choices:
+        # Prevent booleans from matching 0/1 in numeric or mixed choice sets
+        invalid_choice = isinstance(v, bool) and any(
+            not isinstance(c, bool) and isinstance(c, (int, float)) and c in (0, 1)
+            for c in normalized_choices
+        )
+
+        if invalid_choice or v not in normalized_choices:
             # [>] ERROR FORMATTING
             # We stringify the choices to provide the user with clear
             # terminal feedback on what the expected inputs were.

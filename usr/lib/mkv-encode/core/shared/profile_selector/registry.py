@@ -6,6 +6,8 @@ ACRONYMS = {
     # COMMON COMPUTER GRAPHICS ACRONYM
     # Maps variant 'Cgi' representation to standard 'CGI'.
     "Cgi": "CGI",
+    # Maps variant 'Dvd' representation to standard 'DVD'.
+    "Dvd": "DVD",
     # ORIGINAL VIDEO ANIMATION ACRONYM
     # Maps variant 'Ova' representation to standard 'OVA'.
     "Ova": "OVA",

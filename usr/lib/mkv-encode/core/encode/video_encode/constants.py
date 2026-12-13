@@ -3,6 +3,7 @@ from typing import Any
 from interface.status_reporter import report_status, LogContext  # type: ignore[import-not-found]
 from interface.user_input import user_input  # type: ignore[import-not-found]
 from interface.prompt_engine import DynamicMenuEngine  # type: ignore[import-not-found]
+from interface.menu_orchestrator import menu_router, RouterOptions, MenuConfig, UIConfig  # type: ignore[import-not-found]
 from interface.heuristic_renderer import heuristic_grid_renderer, Schema, Section, Entry  # type: ignore[import-not-found]
 from security.runtime_pkg import log_path  # type: ignore[import-not-found]
 from security.executor import run_secure_cmd  # type: ignore[import-not-found]
@@ -22,7 +23,8 @@ from common.generator import generate_job_id  # type: ignore[import-not-found]
 from common.preview_generator import get_preview_schema  # type: ignore[import-not-found]
 from common.telemetry_engine import gather_industrial_telemetry  # type: ignore[import-not-found]
 
-STANDARD_PATH = base_config.DATABASE_PATHS.get("standard_path", "")
+RESOLUTION_PATH = base_config.DATABASE_PATHS.get("resolution_path", "")
+CRF_PATH = base_config.DATABASE_PATHS.get("crf_path", "")
 VITAL_RULE = base_config.DATABASE_PATHS.get("vitals_path", "")
 DECISION_MAKER_RULE = base_config.DATABASE_PATHS.get("decision_maker_path", "")
 FFMPEG_INDUSTRIAL_METRICS = telemetry.FFMPEG_INDUSTRIAL_METRICS
@@ -34,30 +36,32 @@ X265_INDUSTRIAL_METRICS = base_config.X265_INDUSTRIAL_METRICS
 PREVIEW_WORKFLOW_CONFIG: dict[str, Any] = {
     "preview_loop": {
         # WORKFLOW ENTRY POINT
-        # Sets the initial state to an interactive entry prompt offering only render or tune choices.
+        # Sets the initial state to an interactive entry prompt offering render, tune, or back choices.
         "initial_state": "entry",
         "prompts": {
             # INITIAL ENTRY PROMPT
-            # Presents compact r/t options on the first run before any segment has been encoded.
+            # Presents compact r/t/b options on the first run before any segment has been encoded.
             "entry": {
                 "mode": "interactive",
-                "options": ["r", "t"],
+                "options": ["r", "t", "b"],
                 "default": "r",
                 "transitions": {
                     "r": "render",  # Triggers temporal preview generation
                     "t": "tune_pre",  # Opens parameter tuning (pre-render stage)
+                    "b": "back_to_profile",  # Returns to profile selection without ending session
                 },
             },
             # PRE-RENDER MENU (NO PLAY YET)
             # Displayed if you tuned parameters before rendering; shows compact options except play.
             "pre_render_menu": {
                 "mode": "interactive",
-                "options": ["r", "s", "t", "c"],
+                "options": ["r", "s", "t", "b", "c"],
                 "default": "r",
                 "transitions": {
                     "r": "render",  # Triggers temporal preview generation
                     "s": "skip",  # Bypasses preview and commits
                     "t": "tune_pre",  # Further tuning adjustments
+                    "b": "back_to_profile",  # Returns to profile selection without ending session
                     "c": "commit",  # Finalizes and commits
                 },
             },
@@ -86,16 +90,25 @@ PREVIEW_WORKFLOW_CONFIG: dict[str, Any] = {
                 },
             },
             # FULL POST-RENDER MENU (STREAMLINED OPTIONS)
-            # Displayed once a preview segment has been successfully rendered; includes render, tune, play, and commit.
+            # Displayed once a preview segment has been successfully rendered; includes render, tune, play, back, and commit.
             "post_render_menu": {
                 "mode": "interactive",
-                "options": ["r", "t", "p", "c"],
+                "options": ["r", "t", "p", "b", "c"],
                 "default": "c",
                 "transitions": {
                     "r": "render",  # Re-renders with updated settings
                     "t": "tune_post",  # Tunes parameters (post-render stage)
                     "p": "play",  # Launches MPV preview playback
+                    "b": "back_to_profile",  # Returns to profile selection without ending session
                     "c": "commit",  # Finalizes production encoding
+                },
+            },
+            # BACK TO PROFILE STATE CONFIGURATION
+            # Automatically flags profile re-selection and exits the preview loop without locking or committing.
+            "back_to_profile": {
+                "mode": "automatic",
+                "transitions": {
+                    "default": None  # Exits preview loop to re-select encoding profile
                 },
             },
             # PLAY STATE CONFIGURATION

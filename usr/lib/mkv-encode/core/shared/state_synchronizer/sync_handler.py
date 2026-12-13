@@ -117,10 +117,12 @@ def prompt_and_edit_fields(
             target_keys=[],
         )
 
-        # CHOICE MAPPING: CONVERTING FILTERED KEYS TO FRIENDLY DISPLAY NAMES
-        # Respects filtered_source while mapping internal keys back to friendly view display titles.
+        # CHOICE MAPPING: MERGING SOURCE AND VIEW-SCHEMA KEYS
+        # Includes schema-backed fields even when synchronization omitted their empty values.
+        editable_keys = dict.fromkeys([*filtered_source.keys(), *key_to_display.keys()])
+        editable_keys.pop("media_type", None)
         choices: list[str] = []
-        for raw_key in filtered_source.keys():
+        for raw_key in editable_keys:
             display_name = key_to_display.get(raw_key, raw_key)
             choices.append(display_name or raw_key)
         choices.append("")  # Empty choice to exit
@@ -153,16 +155,14 @@ def prompt_and_edit_fields(
 
         # KEY RESOLUTION: MAPPING DISPLAY NAME TO FLAT SOURCE KEY
         # Resolves the human-readable selection back to its underlying flat dictionary key.
-        field_key = display_to_key.get(
-            selected_display,
-            display_to_key.get(selected_display.lower(), selected_display),
+        field_key = (
+            display_to_key.get(selected_display)
+            or display_to_key.get(selected_display.lower())
+            or selected_display
         )
 
-        # VALUE ACQUISITION: DIRECT LOOKUP FROM SOURCE
-        if field_key not in source:
-            continue
-
-        current_val = source[field_key]
+        # VALUE ACQUISITION: INITIALIZE MISSING SCHEMA-BACKED FIELDS
+        current_val = source.setdefault(field_key, "")
 
         # NESTED LIST UNWRAPPING & NORMALIZATION
         # Unwraps nested list structures (e.g., [[item1, item2]]) to prevent double bracket displays.
@@ -237,13 +237,17 @@ def prompt_and_edit_fields(
         # VALIDATION AUDIT: MUTATION CHECK
         # Verifies that the field was successfully registered.
         if field_key in value_result:
-            new_val = value_result[field_key]
+            new_val: Any = value_result[field_key]
 
             # BLANK OR UNCHANGED CUSTOM VALUE SAFEGUARD
             # If the user leaves the input blank, or submits "Other" without a new custom string
             # while the database already holds a custom value, retain the existing stored value.
-            if not new_val or (isinstance(new_val, str) and new_val.lower() == "other" and current_val not in master_def.get("choices", [])):
-                new_val = current_val
+            if not new_val or (
+                isinstance(new_val, str)
+                and new_val.lower() == "other"
+                and current_val not in master_def.get("choices", [])
+            ):
+                new_val = current_val  # pyright: ignore[reportUnknownVariableType]
 
             # QUOTE SANITIZATION: STRIPPING ACCIDENTAL QUOTES FROM PARSED ITEMS
             if isinstance(new_val, list):
@@ -358,7 +362,7 @@ def handle_database_sync(
 
     # INTEGRITY AUDIT: SELECTIVE HOLLOW RECORD DETECTION
     # Checks for incomplete records across non-optional requirements.
-    is_incomplete = any(not source.get(k) for k in requirements)
+    _is_incomplete = any(not source.get(k) for k in requirements)
 
     # COMMIT LOGIC: DUAL-GATE VALIDATION
     # Evaluates mutation flags combining structural modification and manual edits.
@@ -367,4 +371,3 @@ def handle_database_sync(
     # DATA CONTINUITY: PERSISTING THE RESOLVED SIGNATURE
     # Returns the updated master dictionary, mutation flag, and job identifier.
     return source, has_changed
-

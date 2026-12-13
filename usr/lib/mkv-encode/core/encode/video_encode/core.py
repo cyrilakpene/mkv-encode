@@ -37,15 +37,28 @@ def start_video_encode(context: dict[str, Any]) -> tuple[bool, dict[str, Any]]:
         context, bins, registry
     )
 
-    # PROFILE RESOLUTION & PARAMETER HARVESTING
-    # Resolves encoding profiles and harvests base parameters and architectural standards into the registry.
-    category, registry = resolve_and_stage_profiles(category, probe_vitals, registry)
+    # PROFILE & PREVIEW RE-SELECTION LOOP
+    # Maintains active session state across profile re-selection and preview passes without re-probing ingress,
+    # jumping directly into profile selection (e.g., STANDARD SDR BT709 PIPELINE) and looping back when requested.
+    archival_lock: bool = False
+    build_vf: str = ""
 
-    # PREVIEW & TEMPORAL AUDIT PHASE
-    # Executes the temporal preview loop, acquiring archival locks, filter builders, and updated state registries.
-    archival_lock, registry, build_vf, _ = handle_temporal_preview_loop(
-        context, path_data, probe_vitals, category, registry
-    )
+    while True:
+        # PROFILE RESOLUTION & PARAMETER HARVESTING
+        # Resolves encoding profiles and harvests base parameters and architectural standards into the registry.
+        category, registry = resolve_and_stage_profiles(category, probe_vitals, registry)
+
+        # PREVIEW & TEMPORAL AUDIT PHASE
+        # Executes the temporal preview loop, acquiring archival locks, filter builders, updated state registries,
+        # and checking whether the user requested to return to profile selection.
+        archival_lock, registry, build_vf, _, back_to_profile = (
+            handle_temporal_preview_loop(
+                context, path_data, probe_vitals, category, registry
+            )
+        )
+
+        if archival_lock or not back_to_profile:
+            break
 
     # PRODUCTION ENCODING & FINAL CONSOLIDATION PHASE
     # Triggers production encoding and final consolidation if the archival lock is validated.

@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, cast
 from functools import partial
 
 from .temporal import configure_temporal_markers  # type: ignore[import-not-found]
@@ -22,6 +22,13 @@ from .constants import (
     generate_job_id,  # type: ignore[import-not-found]
     PREVIEW_WORKFLOW_CONFIG,  # type: ignore[import-not-found]
 )
+
+
+def _sync_registry(target_reg: dict[str, Any], updated_reg: dict[str, Any]) -> None:
+    """Syncs updated registry contents into target_reg in place for workflow callers."""
+    if updated_reg is not target_reg:
+        target_reg.clear()
+        target_reg.update(updated_reg)
 
 
 # ACTION HANDLER SUBSYSTEM: PLAYBACK HANDLER
@@ -80,10 +87,11 @@ def handle_tune(
     # USER OVERRIDE APPLICATION
     # Delegates override processing to the core configuration manager.
     updated_registry = apply_user_overrides(registry)
+    _sync_registry(registry, updated_registry)
 
     # TRANSITION SIGNAL RETURN
     # Returns the target transition signal to route back to the render state.
-    return "render", updated_registry
+    return "render", registry
 
 
 # ACTION HANDLER SUBSYSTEM: COMMIT HANDLER
@@ -131,8 +139,8 @@ def handle_commit(
 
 
 # PREVIEW SUBSYSTEM: RENDER HANDLER
-# This utility manages temporal preview rendering, command synthesis, telemetry collection,
-# optimization suggestion generation, and dashboard visualization.
+# Manages temporal preview rendering, command synthesis, telemetry collection,
+# optimization suggestion generation with timestamp window context, and dashboard visualization.
 # [>] EXECUTING RENDER HANDLER ROUTINE
 def render_handler(
     ctx: dict[str, Any],
@@ -158,17 +166,18 @@ def render_handler(
         tuple[str | None, dict[str, Any]]: A tuple containing the transition signal string and the updated registry dictionary.
     """
     # TEMPORAL INGRESS & BOUNDARIES
-    # Configures temporal time markers and updates the master registry state.
+    # Resolves preview start/end time markers and syncs them into the registry before rendering.
     time_settings, master_registry = configure_temporal_markers(reg)
+    _sync_registry(reg, master_registry)
 
     # COMMAND STRING SYNTHESIS
-    # Synthesizes video filter chains, x265 parameters, and CLI flags from categories and master registry state.
+    # Synthesizes video filter chains, x265 parameters, and CLI flags from category and registry state.
     build_vf, build_x265, build_cli = synthesize_preview_commands(
-        category, probe_vitals, master_registry
+        category, probe_vitals, reg
     )
 
     # RAM-DISK PREVIEW EXECUTION
-    # Executes the transient preview segment within the shared RAM-disk environment (/dev/shm).
+    # Renders the transient preview segment in /dev/shm using the resolved time bounds and synthesized commands.
     preview = execute_preview_segment(
         context,
         source_path=path_data.get("file_path", ""),
@@ -180,13 +189,22 @@ def render_handler(
         ram_disk="/dev/shm/mkv_preview",
     )
 
-    preview_log = str(preview.get("log_path"))
-    selected_profile: str = (
-        reg.get("session", {}).get("selected_profile", "").get("profile", "")
+    # SESSION & ACTIVE PROFILE EXTRACTION
+    # Safely resolves the active profile name from session state for telemetry scoping.
+    preview_log = str(preview.get("log_path", ""))
+    raw_session = reg.get("session", {})
+    session: dict[str, Any] = (
+        cast(dict[str, Any], raw_session) if isinstance(raw_session, dict) else {}
     )
+    raw_profile = session.get("selected_profile", "")
+    if isinstance(raw_profile, dict):
+        profile_name = cast(dict[str, Any], raw_profile).get("profile", "")
+        selected_profile = profile_name if isinstance(profile_name, str) else ""
+    else:
+        selected_profile = raw_profile if isinstance(raw_profile, str) else ""
 
     # INDUSTRIAL TELEMETRY COLLECTION
-    # Gathers encoding performance and quality metrics from the preview log file.
+    # Extracts encoding performance and quality metrics from the preview log.
     telemetry = gather_industrial_telemetry(
         preview_log,
         FFMPEG_INDUSTRIAL_METRICS,
@@ -199,28 +217,34 @@ def render_handler(
     profile = reg.get("profile", {})
 
     # SUGGESTION GENERATION
-    # Generates optimization suggestions based on telemetry and historical decision models.
-    is_plateau, suggestions = generate_suggestions(
-        telemetry, profile, config_file, decision_maker_path
+    # Generates parameter suggestions from telemetry and profile state, including session start/end times
+    # so plateau tracking can detect preview window changes without mutating telemetry.
+    suggestion_input: dict[str, Any] = {
+        **telemetry,
+        "start_time": session.get("start_time"),
+        "end_time": session.get("end_time"),
+    }
+    is_plateau, suggestions, vectors_evaluated = generate_suggestions(
+        suggestion_input, profile, config_file, decision_maker_path
     )
-
     # TERMINAL SUGGESTION OUTPUT
-    # Prints generated optimization suggestions to the operator's terminal for review via the dashboard renderer.
+    # Renders and prints the optimization dashboard to the terminal for operator review.
     rendered_output = render_optimization_dashboard(
-        reg, suggestions, is_plateau, telemetry
+        reg, suggestions, is_plateau, telemetry, vectors_evaluated
     )
     print(rendered_output)
 
     # GLOBAL REGISTRY CREATION & SYNCHRONIZATION
-    # Updates the global registry with session telemetry returned from the preview execution.
-    _, _updated_reg = create_global_registry(
+    # Merges preview execution metadata into the session category of the global registry.
+    _, updated_reg = create_global_registry(
         category="session",
         registry=reg,
         **preview,
     )
+    _sync_registry(reg, updated_reg)
 
     # STATE RECONCILIATION & RETURN
-    # Updates execution context state flags and returns the transition signal and updated registry state.
+    # Updates preview session flags in ctx and returns the default menu transition signal.
     ctx["preview"] = preview
     ctx["build_vf"] = build_vf
     ctx["has_rendered"] = True
@@ -367,6 +391,52 @@ def play_handler(
     return "default", ctx
 
 
+# PREVIEW SUBSYSTEM: BACK TO PROFILE HANDLER
+# This utility handles requests to return from preview/tuning to profile selection,
+# clearing any archival lock flag and signaling the preview workflow loop to exit cleanly.
+# [>] EXECUTING BACK TO PROFILE HANDLER ROUTINE
+def back_to_profile_handler(
+    ctx: dict[str, Any],
+    _reg: dict[str, Any],
+    context: dict[str, Any],
+    log_path: str | None,
+) -> tuple[str | None, dict[str, Any]]:
+    """
+    Flags a return to profile selection without committing or locking the session,
+    and returns None to exit the temporal preview workflow loop.
+
+    Args:
+        ctx (dict[str, Any]): The runtime execution state dictionary for the preview menu session.
+        _reg (dict[str, Any]): The active global state registry dictionary.
+        context (dict[str, Any]): The runtime execution context dictionary for session management.
+        log_path (str | None): Optional file path to the active log file for reporting status.
+
+    Returns:
+        tuple[str | None, dict[str, Any]]: A tuple containing None (signaling loop exit) and the updated context dictionary.
+    """
+    # BACK TO PROFILE NOTIFICATION & LOGGING
+    # Reports status notification regarding returning to profile selection to the logging system.
+    report_status(
+        state="info",
+        message="Returning to profile selection from preview loop.",
+        context=LogContext(
+            component="core.encode.start_video_encode",
+            log_path=log_path,
+            silent=True,
+            trace_id="start_video_encode",
+            actor=context.get("user"),
+            payload={"action": "back_to_profile"},
+        ),
+    )
+
+    # STATE RECONCILIATION & RETURN
+    # Clears archival lock flags, marks profile re-selection requested, and exits the preview workflow loop.
+    ctx["archival_lock"] = False
+    context["archival_lock"] = False
+    ctx["back_to_profile"] = True
+    return None, ctx
+
+
 # PREVIEW SUBSYSTEM: COMMIT HANDLER
 # This utility manages parameter stabilization and archival locking for production encoding,
 # setting the lock flag in context and returning the transition signal and updated registry.
@@ -410,7 +480,7 @@ def handle_temporal_preview_loop(
     probe_vitals: dict[str, Any],
     category: dict[str, Any],
     registry: dict[str, Any],
-) -> tuple[bool, dict[str, Any], str, str]:
+) -> tuple[bool, dict[str, Any], str, str, bool]:
     """
     Coordinates the interactive temporal preview loop, handling user tuning, preview generation, and final encode commits.
 
@@ -422,8 +492,8 @@ def handle_temporal_preview_loop(
         registry (dict[str, Any]): The global registry dictionary maintaining configuration and session state.
 
     Returns:
-        tuple[bool, dict[str, Any], str, str]: A tuple containing the archival lock boolean status, updated registry,
-        assembled video filter chain string, and the generated preview file path.
+        tuple[bool, dict[str, Any], str, str, bool]: A tuple containing the archival lock boolean status, updated registry,
+        assembled video filter chain string, generated preview file path, and a flag indicating return to profile selection.
     """
     # TEMPORAL PREVIEW RANGE CONFIGURATION REPORT
     # Reports the configuration of temporal preview ranges silently prior to entering the review loop.
@@ -446,6 +516,7 @@ def handle_temporal_preview_loop(
 
     state: dict[str, Any] = {
         "archival_lock": False,
+        "back_to_profile": False,
         "build_vf": default_vf,
         "preview": {},
         "suggestions": [],
@@ -473,6 +544,7 @@ def handle_temporal_preview_loop(
     menu.register_step("t", _interactive_step, "une", mode="interactive")
     menu.register_step("s", _interactive_step, "kip", mode="interactive")
     menu.register_step("p", _interactive_step, "lay", mode="interactive")
+    menu.register_step("b", _interactive_step, "ack", mode="interactive")
     menu.register_step("c", _interactive_step, "ommit", mode="interactive")
 
     # Register operational workflow action steps mapped to compact hotkeys
@@ -522,6 +594,15 @@ def handle_temporal_preview_loop(
         mode="automatic",
     )
     menu.register_step(
+        "back_to_profile",
+        partial(
+            back_to_profile_handler,
+            context=context,
+            log_path=log_path,
+        ),
+        mode="automatic",
+    )
+    menu.register_step(
         "commit",
         partial(
             commit_handler,
@@ -538,6 +619,13 @@ def handle_temporal_preview_loop(
     )
 
     # LOOP MANIFEST RETURN
-    # Extracts finalized paths and returns the archival lock status, registry state, video filter chain, and preview path.
+    # Extracts finalized paths and returns the archival lock status, registry state, video filter chain, preview path, and back flag.
     preview_path = state.get("preview", {}).get("preview_path", "")
-    return state["archival_lock"], registry, state["build_vf"], preview_path
+    back_to_profile = bool(state.get("back_to_profile", False))
+    return (
+        state["archival_lock"],
+        registry,
+        state["build_vf"],
+        preview_path,
+        back_to_profile,
+    )

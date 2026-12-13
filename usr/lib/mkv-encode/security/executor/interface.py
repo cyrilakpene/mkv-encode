@@ -27,7 +27,7 @@ class SessionInterface:
 
     # STREAMING ENGINE SUBSYSTEM: PROCESS READER INITIALIZATION
     # This initializer sets up the streaming process reader, binding the active subprocess handle,
-    # the thread-safe output queue for asynchronous message passing, and an exhaustion tracking flag.
+    # the thread-safe output queue for asynchronous message passing, exhaustion flag, and pause state.
     def __init__(
         self,
         proc: "subprocess.Popen[Any]",
@@ -45,20 +45,43 @@ class SessionInterface:
         self.proc: "subprocess.Popen[Any]" = proc
         self._out_queue: "queue.Queue[str|None]" = out_queue
 
-        # EXHAUSTION FLAG INITIALIZATION
-        # Initialize the exhaustion tracking flag to False, indicating an active, unconsumed stream state.
+        # STREAM & PAUSE STATE INITIALIZATION
+        # Initialize exhaustion tracking to False and pause state to False for an active, unpaused stream.
         self._is_exhausted: bool = False
+        self._is_paused: bool = False
+
+    # STREAMING ENGINE SUBSYSTEM: STALE QUEUE DRAINAGE
+    # Discards queued lines buffered prior to or during pause so stale output does not bleed through.
+    def _drain_stale_queue(self) -> None:
+        """
+        Drains any queued lines currently sitting in the output queue without blocking.
+        """
+        # NON-BLOCKING QUEUE FLUSH LOOP
+        # Consumes buffered items until empty, preserving end-of-stream exhaustion tracking if seen.
+        while True:
+            try:
+                item = self._out_queue.get_nowait()
+                if item is None:
+                    self._is_exhausted = True
+                    break
+            except queue.Empty:
+                break
 
     # STREAMING ENGINE SUBSYSTEM: ASYNC PROCESS OUTPUT READING
     # This method retrieves the next line of output from the process stream by delegating
-    # to an external line-reading utility, managing queue retrieval and type casting safely.
+    # to an external line-reading utility while suppressing reads during a paused session.
     def read_line(self) -> str | None:
         """
         Retrieves the next line of output from the stream if available, else returns None.
 
         Returns:
-            str | None: The next output line string, or None if the stream is exhausted or empty.
+            str | None: The next output line string, or None if paused, exhausted, or empty.
         """
+        # PAUSE SUPPRESSION GUARD
+        # Returns None while paused so stale or buffered lines do not leak during suspension.
+        if self._is_paused:
+            return None
+
         # STREAMING DELEGATION: EXTERNAL READ_LINE INVOCATION
         # Delegate thread-safe queue consumption and line extraction to the centralized read_line utility,
         # casting the output queue to match expected typing protocols.
@@ -66,14 +89,19 @@ class SessionInterface:
 
     # STREAMING ENGINE SUBSYSTEM: ASYNC PROCESS OUTPUT DRAINAGE
     # This method drains all currently buffered telemetry lines or output strings from the process stream
-    # by delegating to an external drainage utility, managing stream exhaustion state safely.
+    # by delegating to an external drainage utility while suppressing reads during a paused session.
     def read_all(self) -> list[str]:
         """
         Drains all currently buffered telemetry lines from the session.
 
         Returns:
-            list[str]: A list containing all drained output lines from the stream buffer.
+            list[str]: A list containing all drained output lines from the stream buffer, or [] if paused.
         """
+        # PAUSE SUPPRESSION GUARD
+        # Returns an empty list while paused so queued lines are not emitted during suspension.
+        if self._is_paused:
+            return []
+
         # STREAMING DELEGATION: EXTERNAL READ_ALL INVOCATION
         # Delegate complete buffer drainage and exhaustion state tracking
         # to the centralized read_all utility, passing the exhaustion flag and the casted output queue.
@@ -98,9 +126,8 @@ class SessionInterface:
         return self.proc.poll() is None
 
     # PROCESS CONTROL SUBSYSTEM: SESSION PROCESS SUSPENSION
-    # PROCESS CONTROL SUBSYSTEM: SESSION PROCESS SUSPENSION
-    # This method verifies the session process handle and liveness, then dispatches the SIGSTOP signal
-    # to freeze execution while recording structured audit telemetry.
+    # This method verifies the session process handle and liveness, marks the session paused,
+    # and dispatches SIGSTOP to freeze execution while recording structured audit telemetry.
     def pause(self) -> None:
         """
         Pauses the active session process by verifying its existence and liveness,
@@ -109,8 +136,10 @@ class SessionInterface:
         # PROCESS EXISTENCE & LIVENESS VERIFICATION
         # Check if the process handle is instantiated and actively running before issuing signals.
         if self.proc and self.is_alive():
-            # SIGSTOP SIGNAL DISPATCH
-            # Send the SIGSTOP signal directly to the underlying subprocess to freeze its execution state.
+            # PAUSE FLAG & SIGSTOP SIGNAL DISPATCH
+            # Mark the session paused and send SIGSTOP to the process group (falling back to the process)
+            # to freeze execution cleanly.
+            self._is_paused = True
             try:
                 import os
 
@@ -134,18 +163,23 @@ class SessionInterface:
             )
 
     # PROCESS CONTROL SUBSYSTEM: SESSION PROCESS RESUMPTION
-    # This method verifies the session process handle exists, dispatches the SIGCONT signal
-    # to resume frozen execution, and records structured audit telemetry.
+    # This method drains stale queued lines, clears the pause flag, dispatches SIGCONT to resume
+    # frozen execution, and records structured audit telemetry.
     def resume(self) -> None:
         """
-        Resumes the paused session process by verifying its existence,
+        Resumes the paused session process by clearing stale buffered lines,
         transmitting a SIGCONT signal, and reporting status telemetry.
         """
         # PROCESS EXISTENCE VERIFICATION
-        # Check if the process handle is instantiated before issuing resume signals.
+        # Check if the process handle is instantiated before draining stale lines and issuing SIGCONT.
         if self.proc:
+            # STALE BUFFER CLEANUP & PAUSE STATE RESET
+            # Flush any pre-pause lines from the queue and clear the pause flag before resuming output.
+            self._drain_stale_queue()
+            self._is_paused = False
+
             # SIGCONT SIGNAL DISPATCH
-            # Send the SIGCONT signal directly to the underlying subprocess to resume its execution state.
+            # Send SIGCONT to the process group (falling back to the process) to resume execution.
             try:
                 import os
 
@@ -229,7 +263,7 @@ def interactive_monitor(
                 key_input = sys.stdin.read(1).lower()
 
                 # PAUSE KEYSTROKE EVALUATION & SIGNAL LOGGING
-                # Pauses the secure session, sets pause state, and logs SIGSTOP telemetry.
+                # Pauses the secure session, sets pause state, and emits pause status on a new line.
                 if key_input == pause_key.lower() and not self.is_paused:
                     session.pause()
                     self.is_paused = True
@@ -248,14 +282,14 @@ def interactive_monitor(
                     return True
 
                 # RESUME KEYSTROKE EVALUATION & SIGNAL LOGGING
-                # Resumes the secure session, clears pause state, and logs SIGCONT telemetry.
+                # Resumes the secure session, clears pause state, and emits resume status on a new line.
                 elif key_input == resume_key.lower() and self.is_paused:
                     session.resume()
                     self.is_paused = False
                     if resume_msg:
                         report_status(
                             state=None,
-                            message=resume_msg,
+                            message=f"{resume_msg}",
                             context=LogContext(
                                 component="security.open_secure_session",
                                 log_path=log_path,

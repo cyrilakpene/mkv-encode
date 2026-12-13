@@ -8,17 +8,17 @@ from .constants import report_status, LogContext, context, log_path  # type: ign
 # constructing advanced libplacebo tonemapping filters or standard SDR spatial scaling and format filters.
 # [>] EXECUTING CHROMATIC FILTER RESOLUTION
 def build_chromatic_filters(
-    target_res: str = "1280:720",
-    strategy: str = "SDR",
+    target_res: str | None = None,
+    strategy: str | None = None,
     vitals: dict[str, Any] | None = None,
 ) -> list[str]:
     """
     Bifurcates processing pipeline based on input color strategy (HDR vs SDR).
 
     Args:
-        target_res (str): The target resolution string expression in width:height format. Defaults to '1280:720' (720p).
-        strategy (str): The color processing strategy (e.g., DOLBY_VISION_HDR or SDR).
-        vitals (dict[str, Any] | None): Video vitals dictionary containing scaling preferences.
+        target_res (str | None): Optional target resolution string expression in width:height or widthxheight format.
+        strategy (str | None): Optional color processing strategy (e.g., DOLBY_VISION_HDR or SDR).
+        vitals (dict[str, Any] | None): Video vitals dictionary containing scaling and SAR preferences.
 
     Returns:
         list[str]: A list of generated FFmpeg chromatic and spatial normalization filter strings.
@@ -26,13 +26,46 @@ def build_chromatic_filters(
     vitals = vitals or {}
     filters: list[str] = []
 
-    # TARGET RESOLUTION PARSING
-    # Splits the target resolution string into individual width and height coordinate components.
-    res_w, res_h = target_res.split(":")
+    # TARGET RESOLUTION NORMALIZATION & PARSING
+    # Normalizes 'WxH' or 'W:H' delimiters and splits into individual width and height components.
+    resolved_res = str(
+        target_res or vitals.get("target_res") or vitals.get("resolution") or "1280:720"
+    )
+    normalized_res = resolved_res.lower().replace("x", ":")
+    res_w, res_h = normalized_res.split(":")
+
+    # STRATEGY RESOLUTION & NORMALIZATION
+    # Resolves color strategy from explicit input, vitals, or HDR flags, defaulting to SDR.
+    if strategy:
+        resolved_strategy = str(strategy)
+    elif vitals.get("strategy"):
+        resolved_strategy = str(vitals["strategy"])
+    elif (
+        vitals.get("dovi_profile")
+        or vitals.get("is_hdr10_plus")
+        or vitals.get("is_hdr")
+    ):
+        resolved_strategy = "DOLBY_VISION_HDR"
+    else:
+        resolved_strategy = "SDR"
+
+    # ANAMORPHIC SAR EVALUATION
+    # Checks whether source Sample Aspect Ratio (SAR) requires square-pixel pre-correction (e.g., NTSC/PAL DVDs).
+    raw_sar = vitals.get("sample_aspect_ratio")
+    if raw_sar in (None, ""):
+        raw_sar = vitals.get("sar", "1:1")
+    sample_aspect_ratio = str(raw_sar or "1:1").replace("/", ":")
+    is_anamorphic = bool(vitals.get("is_anamorphic")) or sample_aspect_ratio not in {
+        "",
+        "0:1",
+        "1:1",
+        "N/A",
+        "n/a",
+    }
 
     # COLOR STRATEGY BIFURCATION (HDR vs SDR)
     # Routes processing to HDR libplacebo tonemapping or standard SDR spatial normalization.
-    if strategy == "DOLBY_VISION_HDR":
+    if resolved_strategy == "DOLBY_VISION_HDR":
         report_status(
             state="proc",
             message="Executing advanced libplacebo tonemapping pipeline (HDR to SDR conversion)",
@@ -42,7 +75,7 @@ def build_chromatic_filters(
                 silent=True,
                 trace_id="builder",
                 actor=context.get("user"),
-                payload={"strategy": strategy, "target_res": target_res},
+                payload={"strategy": resolved_strategy, "target_res": normalized_res},
             ),
         )
         # LIBPLACEBO SCALING ALGORITHM SELECTION
@@ -68,7 +101,7 @@ def build_chromatic_filters(
                 silent=True,
                 trace_id="builder",
                 actor=context.get("user"),
-                payload={"strategy": strategy, "target_res": target_res},
+                payload={"strategy": resolved_strategy, "target_res": normalized_res},
             ),
         )
 
@@ -90,6 +123,24 @@ def build_chromatic_filters(
             )
         else:
             scale_flags = "spline"
+
+        # ANAMORPHIC SQUARE-PIXEL CORRECTION (DVD / NON-1:1 SAR)
+        # Converts anamorphic storage pixels into square-pixel display geometry before bounding-box scaling.
+        if is_anamorphic:
+            report_status(
+                state="info",
+                message=f"Anamorphic SAR detected ({sample_aspect_ratio}): Applying square-pixel geometry correction.",
+                context=LogContext(
+                    component="core.create.builder",
+                    log_path=log_path,
+                    silent=True,
+                    trace_id="builder",
+                    actor=context.get("user"),
+                    payload={"sample_aspect_ratio": sample_aspect_ratio},
+                ),
+            )
+            filters.append(f"scale=trunc(ih*dar/2)*2:ih:flags={scale_flags}")
+            filters.append("setsar=1/1")
 
         # SDR FILTER MANIFEST ASSEMBLY
         # Appends scale, aspect ratio correction, and 10-bit pixel format filters for SDR workflow.

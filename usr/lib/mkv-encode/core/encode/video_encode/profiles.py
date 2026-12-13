@@ -6,7 +6,8 @@ from .constants import (
     fetch_filtered,  # type: ignore[import-not-found]
     create_global_registry,  # type: ignore[import-not-found]
     config_file,  # type: ignore[import-not-found]
-    STANDARD_PATH,  # type: ignore[import-not-found]
+    RESOLUTION_PATH,  # type: ignore[import-not-found]
+    CRF_PATH,  # type: ignore[import-not-found]
     VITAL_RULE,  # type: ignore[import-not-found]
 )
 
@@ -38,6 +39,7 @@ def resolve_and_stage_profiles(
     # HIERARCHICAL KEY GENERATION & SESSION REGISTRATION
     # Generates a unique vital path based on the vital rule and category, and registers it in the session registry.
     vital_path = generate_job_id(VITAL_RULE, category, True)
+    resolution_path = generate_job_id(RESOLUTION_PATH, category, True)
 
     _, registry = create_global_registry(
         registry=registry,
@@ -49,6 +51,14 @@ def resolve_and_stage_profiles(
         category="session",
         vital_path=vital_path,
     )
+
+    # PROFILE STATE RESET ON (RE-)SELECTION
+    # Clears stale base/active/user layers so the newly selected profile's parameters
+    # do not inherit overrides or merged values from a previously selected profile.
+    profile_state = registry.setdefault("profile", {})
+    profile_state["base"] = {}
+    profile_state["user"] = {}
+    profile_state["active"] = {}
 
     # DATA ACQUISITION: BASE X265 PARAMETERS
     # Fetches filtered base x265 encoding parameters from the configuration file using the generated vital path.
@@ -62,11 +72,23 @@ def resolve_and_stage_profiles(
     # DATA ACQUISITION: ARCHITECTURAL STANDARDS
     # Fetches architectural standards from the standard configuration path, filtering out comment and reasoning patterns.
     standard = fetch_filtered(
-        path=STANDARD_PATH,
+        path=resolution_path,
         source=cast(dict[str, Any], config_file),
-        patterns=["//", "target_qp_range", "reasoning", "suggestions"],
-        target_keys=[],
+        patterns=[],
+        target_keys=["resolution"],
+        flatten_atomic=False,
     )
+
+    # PROJECT-WIDE QUALITY BASELINE
+    # Fetches the CRF baseline from the project standard node and merges it with the profile-specific resolution.
+    crf_path = fetch_filtered(
+        path=CRF_PATH,
+        source=cast(dict[str, Any], config_file),
+        patterns=[],
+        target_keys=["crf"],
+        flatten_atomic=False,
+    )
+    standard = standard | crf_path
 
     # METADATA STAGING: CORE PROFILE INJECTION
     # Injects the fetched base x265 parameters into the global registry under the base profile category.

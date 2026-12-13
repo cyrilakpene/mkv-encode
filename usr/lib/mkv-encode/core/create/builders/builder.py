@@ -7,22 +7,26 @@ from .serializer import serialize_parameter  # type: ignore[import-not-found]
 from .constants import report_status, LogContext, context, log_path  # type: ignore[import-not-found]
 
 
-# SYSTEM UTILITIES SUBSYSTEM: CLI FLAG CONSTRUCTION & DESTRUCTIVE EXTRACTION
-# This utility synthesizes x265 CLI command flags from a Vitals registry, performing destructive
-# extraction to prevent parameter duplication and reporting status events along the way.
+# SYSTEM UTILITIES SUBSYSTEM: CLI FLAG CONSTRUCTION & NON-DESTRUCTIVE EXTRACTION
+# This utility synthesizes x265 CLI command flags from a Vitals registry copy, performing isolated
+# extraction to prevent parameter duplication without mutating caller state, and reporting status events.
 # [>] EXECUTING CLI FLAG CONSTRUCTION
 def build_cli_flags(vitals: dict[str, Any]) -> str:
     """
     Constructs the primary x265 CLI flags from a Vitals registry.
-    Extracts high-level parameters and performs 'Destructive Extraction'
-    to prevent parameter duplication in the final command string.
+    Operates on a shallow copy of vitals to perform isolated extraction
+    without mutating the caller's dictionary.
 
     Args:
-        vitals (dict[str, Any]): The mutable Vitals dictionary containing encoder parameters.
+        vitals (dict[str, Any]): The Vitals dictionary containing encoder parameters.
 
     Returns:
         str: A space-delimited string containing all synthesized CLI flags.
     """
+    # ISOLATED REGISTRY COPY
+    # Clones the input vitals dictionary so flag extraction does not mutate caller state.
+    working_vitals = vitals.copy()
+
     # STATUS REPORTING: SYNTHESIS INITIATION
     # Reports the initiation of primary CLI argument synthesis in silent mode.
     report_status(
@@ -34,7 +38,7 @@ def build_cli_flags(vitals: dict[str, Any]) -> str:
             silent=True,
             trace_id="builder",
             actor=context.get("user"),
-            payload={"vitals_keys_count": len(vitals)},
+            payload={"vitals_keys_count": len(working_vitals)},
         ),
     )
 
@@ -42,12 +46,12 @@ def build_cli_flags(vitals: dict[str, Any]) -> str:
     # Initializes the list container for accumulated flag-value pairs.
     cli_flags: list[str] = []
 
-    # DESTRUCTIVE EXTRACTION & FLAG MAPPING
-    # Iterates over target flags, popping keys from vitals to prevent duplication,
+    # ISOLATED EXTRACTION & FLAG MAPPING
+    # Iterates over target flags, popping keys from the isolated registry copy,
     # and appends non-null parameter mappings to the flag collection.
     for internal_key, cli_flag in TARGET_FLAGS.items():
-        if internal_key in vitals:
-            value = vitals.pop(internal_key)
+        if internal_key in working_vitals:
+            value = working_vitals.pop(internal_key)
 
             # LOGIC GATE: NULL PROTECTION
             # Appends the formatted flag string only if the extracted value is not null.
@@ -82,9 +86,9 @@ def build_cli_flags(vitals: dict[str, Any]) -> str:
 # temporal parameters, chromatic strategies, and source vitals, reporting execution status.
 # [>] EXECUTING VIDEO FILTER CHAIN CONSTRUCTION
 def build_vf_chain(
-    target_res: str,
-    target_fps: str = "24000/1001",
-    strategy: str = "SDR",
+    target_res: str | None = None,
+    target_fps: str | None = None,
+    strategy: str | None = None,
     source_vitals: dict[str, Any] | None = None,
 ) -> str:
     """
@@ -92,9 +96,9 @@ def build_vf_chain(
     Constructs a deterministic FFmpeg filter string based on source analysis.
 
     Args:
-        target_res (str): The target resolution string (e.g., '1920x1080' or '3840x2160').
-        target_fps (str): The target frame rate expression (defaults to '24000/1001').
-        strategy (str): The color space strategy profile (e.g., 'SDR' or 'HDR').
+        target_res (str | None): Optional target resolution string (e.g., '1920x1080', '1280:720', or '3840x2160').
+        target_fps (str | None): Optional target frame rate expression, or None to derive from vitals.
+        strategy (str | None): Optional color space strategy profile (e.g., 'SDR' or 'DOLBY_VISION_HDR').
         source_vitals (dict[str, Any] | None): Optional dictionary of source video vitals and attributes.
 
     Returns:
@@ -108,7 +112,7 @@ def build_vf_chain(
     # Reports the start of video filter chain construction in silent mode.
     report_status(
         state="task",
-        message=f"Initializing video filter chain construction.",
+        message="Initializing video filter chain construction.",
         context=LogContext(
             component="core.create.builder",
             log_path=log_path,
@@ -173,36 +177,39 @@ def build_vf_chain(
 # configuration dictionaries into the specific hyphenated and colon-delimited
 # syntax required by the x265 HEVC encoder.
 # [>] EXECUTING X265 PARAMETER STRING SYNTHESIS
-def build_x265_string(vitals: dict[str, Any]) -> str:
+def build_x265_string(vitals: dict[str, Any] | None) -> str:
     """
     Serializes a flattened Vitals registry into a x265-params string.
     Implements normalization for hyphenated keys, complex type casting,
     and industrial-grade metadata filtering.
 
     Args:
-        vitals (dict[str, Any]): The flattened dictionary containing encoder configuration vitals.
+        vitals (dict[str, Any] | None): The flattened dictionary containing encoder configuration vitals.
 
     Returns:
         str: A colon-delimited string of serialized x265 parameters.
     """
+    working_vitals = vitals if isinstance(vitals, dict) else {}
+
     # STATUS REPORTING: INITIATING STRING SYNTHESIS
     # Reports the start of the x265 parameter buffer synthesis process in silent mode.
     report_status(
         state="task",
-        message=f"Initiating x265 parameter buffer synthesis from vitals registry. Available vital keys: {len(vitals)}.",
+        message=f"Initiating x265 parameter buffer synthesis from vitals registry. Available vital keys: {len(working_vitals)}.",
         context=LogContext(
             component="core.create.builder",
             log_path=log_path,
             silent=True,
             trace_id="builder",
             actor=context.get("user"),
-            payload={"vitals_keys": vitals},
+            payload={"vitals_keys": working_vitals},
         ),
     )
 
     # PARAMETER PAIRS CONTAINER INITIALIZATION
     # Initializes the list container for accumulated serialized parameter strings.
     parameter_pairs: list[str] = []
+    excluded_keys = FORBIDDEN_KEYS | set(TARGET_FLAGS.keys())
 
     # STATUS REPORTING: SERIALIZATION TASK
     # Reports the execution phase for key hyphenation and type-safe serialization.
@@ -215,17 +222,17 @@ def build_x265_string(vitals: dict[str, Any]) -> str:
             silent=True,
             trace_id="builder",
             actor=context.get("user"),
-            payload={"vitals_keys_count": len(vitals)},
+            payload={"vitals_keys_count": len(working_vitals)},
         ),
     )
 
     # VITALS ITERATION & METADATA FILTERING
-    # Iterates through vitals items, filtering out forbidden metadata keys
+    # Iterates through vitals items, filtering out forbidden and CLI-mapped metadata keys
     # and serializing valid parameters into the collection.
-    for key, val in vitals.items():
+    for key, val in working_vitals.items():
         # LOGIC GATE: METADATA EXTRACTION & FILTERING
-        # Skips internal or reserved keys that are not valid x265 encoder parameters.
-        if key in FORBIDDEN_KEYS:
+        # Skips internal, reserved, or CLI-flag keys that should not be emitted into x265-params.
+        if key in excluded_keys:
             continue
 
         serialized = serialize_parameter(key, val)
@@ -261,7 +268,7 @@ def build_x265_string(vitals: dict[str, Any]) -> str:
                 silent=False,
                 trace_id="builder",
                 actor=context.get("user"),
-                payload={"vitals_keys_count": len(vitals)},
+                payload={"vitals_keys_count": len(working_vitals)},
             ),
         )
 

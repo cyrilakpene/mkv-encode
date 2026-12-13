@@ -24,7 +24,7 @@ def commit_value_to_tree(
     # DEEP-PATH ISOLATION: IMMUTABILITY ENFORCEMENT
     # We decouple the inbound value from its source buffer. By utilizing 'deepcopy'
     # for complex mutable types (dicts and lists), we prevent upstream pointer-sharing
-    # or accidental mutations from corrupting our synthesized clean state[cite: 1].
+    # or accidental mutations from corrupting our synthesized clean state.
     # [>] SECURING DATA INTEGRITY
     value_to_commit = (
         copy.deepcopy(cast(Any, value)) if isinstance(value, (dict, list)) else value
@@ -43,7 +43,7 @@ def commit_value_to_tree(
 
         # LOOK-AHEAD PROBE: TOPOLOGICAL FORECAST FOR LISTS
         # Checks if the subsequent segment is numeric to dynamically handle list indices
-        # and bridge the structural gap between mappings and sequences[cite: 8].
+        # and bridge the structural gap between mappings and sequences.
         # [>] EVALUATING BRANCH AFFINITY
         if next_part.isdigit():
             if isinstance(cursor, dict):
@@ -66,7 +66,12 @@ def commit_value_to_tree(
                     cursor_list.append(None)
                 if cursor_list[idx_node] is None:
                     cursor_list[idx_node] = []
-                target_list = cursor_list[idx_node]
+                elif not isinstance(cursor_list[idx_node], list):
+                    # SYMBOLIC STATUS: TOPOLOGICAL COLLISION
+                    raise TypeError(
+                        f"Schema Collision: Element '{idx_node}' is expected to be a list branch."
+                    )
+                target_list = cast(list[Any], cursor_list[idx_node])
             else:
                 raise TypeError(
                     f"Schema Collision: Invalid container type during traversal."
@@ -100,7 +105,7 @@ def commit_value_to_tree(
                     # SYMBOLIC STATUS: LEAF-BRANCH COLLISION
                     raise TypeError(
                         f"Schema Collision: Path node '{node}' is already a "
-                        f"Value and cannot be transformed into a Branch[cite: 1]."
+                        f"Value and cannot be transformed into a Branch."
                     )
                 if node not in cursor_dict:
                     cursor_dict[node] = {}
@@ -118,7 +123,7 @@ def commit_value_to_tree(
 
     # FINAL VALUE COMMITMENT: LEAF PROMOTION & COLLISION GUARD
     # Assigns the value to the terminal key or index, verifying top-level container integrity
-    # to protect the synthesized structure from flattening or corruption[cite: 8].
+    # to protect the synthesized structure from flattening or corruption.
     # [>] RESOLVING TERMINAL NODE
     if last_key.isdigit():
         idx_final = int(last_key)
@@ -138,7 +143,7 @@ def commit_value_to_tree(
                 # SYMBOLIC STATUS: TERMINAL COLLISION
                 raise TypeError(
                     f"Schema Collision: Terminal key '{last_key}' is already "
-                    f"defined as a Branch and cannot be overwritten by a Value[cite: 1]."
+                    f"defined as a Branch and cannot be overwritten by a Value."
                 )
             # COMMITTING STATE: ATOMIC WRITE
             cursor[last_key] = value_to_commit
@@ -162,8 +167,14 @@ def scrub_empty_branches(node: Any) -> Any:
     Returns:
         Any: The pruned node or cleaned dictionary structure with empty branches removed.
     """
+    # SEQUENCE ELEMENT SCRUBBING
+    # Recursively scrubs dictionary branches nested inside list elements while preserving sequence structure.
+    if isinstance(node, list):
+        typed_list = cast(list[Any], node)
+        return [scrub_empty_branches(item) for item in typed_list]
+
     # NON-DICTIONARY PASS-THROUGH
-    # Returns the node directly if it is not a dictionary container.
+    # Returns the node directly if it is neither a list nor a dictionary container.
     if not isinstance(node, dict):
         return node
 

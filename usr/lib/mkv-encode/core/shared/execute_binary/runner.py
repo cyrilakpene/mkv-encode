@@ -39,7 +39,8 @@ def run_pipe_session(context: Any, full_pipe_cmd: str) -> int:
         )
 
     # SECURE SESSION & INTERACTIVE MONITOR EXECUTION
-    # Opens a secure session and wraps it with the interactive monitor context manager for pause/resume handling.
+    # Opens a secure session and wraps it with the interactive monitor context manager for pause/resume handling
+    # and clean new-line status messages.
     with open_secure_session(ctx=context, cmd=final_call) as session:
         with interactive_monitor(
             session=session,
@@ -48,12 +49,14 @@ def run_pipe_session(context: Any, full_pipe_cmd: str) -> int:
         ) as monitor:
             with open(telemetry_path, "w") as f_log:
                 # PROCESS MONITORING & LOG STREAMING LOOP
-                # Continuously reads output lines from the session until the process terminates and buffers are flushed.
+                # Continuously polls keystrokes and drains non-paused output lines until the process exits and buffers empty.
                 while True:
                     # NON-BLOCKING KEYSTROKE POLL
                     # Polls standard input for live pause or resume keystrokes via the interactive monitor.
                     monitor.poll()
 
+                    # SESSION OUTPUT DRAINAGE
+                    # Reads available output lines from the session (returns empty while the session is paused).
                     lines = session.read_all()
                     for line in lines:
                         line_str = line.strip()
@@ -61,13 +64,13 @@ def run_pipe_session(context: Any, full_pipe_cmd: str) -> int:
                             continue
 
                         # LOG WRITING & TELEMETRY REPORTING
-                        # Writes the raw telemetry line to the log file, flushes buffers, and reports telemetry.
+                        # Writes the raw telemetry line to the log file, flushes buffers, and parses telemetry metrics.
                         f_log.write(line)
                         f_log.flush()
                         groups = parse_and_report_telemetry(line_str)
 
-                        # STATUS BROADCAST & TELEMETRY REPORTING
-                        # Emits ffmpeg process telemetry to the resolved session log destination, including extracted metrics.
+                        # LEGACY TELEMETRY LOGGING
+                        # Emits the stripped stream line to the session telemetry log file without timestamps.
                         report_status(
                             state=None,
                             message=line_str,
@@ -84,8 +87,8 @@ def run_pipe_session(context: Any, full_pipe_cmd: str) -> int:
                         # Populates extracted regex group metrics (frame count, fps, bitrate) if available.
                         payload_groups = groups if groups else {}
 
-                        # STATUS BROADCAST & TELEMETRY REPORTING
-                        # Emits silent periodic process telemetry to the resolved session log destination.
+                        # PERIODIC PROCESS TELEMETRY REPORTING
+                        # Emits silent periodic process telemetry with liveness, pause state, and parsed metrics.
                         report_status(
                             state="proc",
                             message="Encoding the pipeline stream.",
@@ -107,7 +110,7 @@ def run_pipe_session(context: Any, full_pipe_cmd: str) -> int:
                         )
 
                     # PROCESS TERMINATION CHECK
-                    # Breaks the monitoring loop when the underlying session process is no longer alive and all lines are consumed.
+                    # Breaks the monitoring loop when the underlying session process is no longer alive and no lines were read.
                     if not session.is_alive() and not lines:
                         break
 
@@ -116,4 +119,5 @@ def run_pipe_session(context: Any, full_pipe_cmd: str) -> int:
                     time.sleep(0.1)
 
     # PROCESS RETURN CODE EXTRACTION & RETURN
+    # Returns the exit status code of the completed session process.
     return session.proc.returncode

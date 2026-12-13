@@ -1,3 +1,4 @@
+from collections import defaultdict
 from typing import Any
 
 
@@ -33,12 +34,15 @@ def evaluate_rule_condition(
         clean_condition = clean_condition.replace("-", "_")
 
     # SAFELY EVALUATE CONDITION
-    # Executes the sanitized condition string within a restricted built-in environment and namespace.
+    # Executes the sanitized condition string with missing variables resolving to None.
+    # This keeps unavailable telemetry or profile fields as false predicates instead of
+    # turning a missing key into an evaluation error.
+    missing_safe_namespace = defaultdict(lambda: None, eval_namespace)
     is_triggered = bool(
         eval(
             clean_condition,
-            {"__builtins__": None, "m": eval_namespace},
-            eval_namespace,
+            {"__builtins__": {}, "m": missing_safe_namespace},
+            missing_safe_namespace,
         )
     )
     return is_triggered, clean_condition

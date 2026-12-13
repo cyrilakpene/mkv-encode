@@ -3,6 +3,7 @@ from typing import Any
 from .interactive_fallback import interactive_fallback  # type: ignore[import-not-found]
 from .schema_router import process_media_schema  # type: ignore[import-not-found]
 from .encode_checker import check_existing_encode  # type: ignore[import-not-found]
+from .registry_snapshot import save_registry_snapshot  # type: ignore[import-not-found]
 from .constants import (
     report_status,  # type: ignore[import-not-found]
     LogContext,  # type: ignore[import-not-found]
@@ -62,6 +63,19 @@ def run_pipeline(_args: Any = None) -> bool:
         start_video_encode(context)
         start_audio_encode(context)
         start_subtitle_encode(context)
+
+        registry_snapshot_path = save_registry_snapshot(global_registry)
+        report_status(
+            state="done",
+            message=f"Full registry snapshot saved to {registry_snapshot_path}.",
+            context=LogContext(
+                component="core.pipeline.run_pipeline",
+                log_path=log_path,
+                trace_id="run_pipeline",
+                actor=context.get("user"),
+                payload={"registry_snapshot": str(registry_snapshot_path)},
+            ),
+        )
 
         # CONFIGURATION REGISTRY MAPPING
         # Defines configuration mappings for series technical mapping registries.

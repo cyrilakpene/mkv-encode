@@ -2,7 +2,7 @@ from typing import Any
 
 FFMPEG_RE_EXTRACTION: dict[str, dict[str, Any]] = {
     "source_video_stream_data": {
-        "regex": r"Input\s+#0.*?Stream\s+#0:0.*?Video:\s*(\w+).*?,\s*([\w\d]+)\(([^)]+)\),\s*(\d+x\d+).*?(\d+(?:\.\d+)?) fps",
+        "regex": r"Input\s+#0.*?Stream\s+#0:0.*?Video:\s*(\w+).*?,\s*([\w\d]+)\((.+?)\),\s*(\d+x\d+).*?(\d+(?:\.\d+)?) fps",
         "group": (1, 2, 3, 4, 5),
         "strict": True,
     },
@@ -12,22 +12,22 @@ FFMPEG_RE_EXTRACTION: dict[str, dict[str, Any]] = {
         "default": ["unknown", "unknown"],
     },
     "source_bps_raw": {
-        "regex": r"Input\s+#0.*?Video:.*?BPS\s+:\s+(\d+)",
+        "regex": r"Input\s+#0.*?Video:.*?BPS(?:-[\w-]+)?\s*:\s*(\d+)",
         "group": 1,
         "strict": True,
     },
     "source_duration_raw": {
-        "regex": r"Input\s+#0.*?Video:.*?DURATION\s+:\s+(\d{2}:\d{2}:\d{2}\.\d+)",
+        "regex": r"Input\s+#0.*?Video:.*?DURATION(?:-[\w-]+)?\s*:\s*(\d{2}:\d{2}:\d{2}\.\d+)",
         "group": 1,
         "strict": True,
     },
     "source_frame_count": {
-        "regex": r"Input\s+#0.*?Video:.*?\n\s*NUMBER_OF_FRAMES\s*:\s*(\d+)",
+        "regex": r"Input\s+#0.*?Video:.*?NUMBER_OF_FRAMES(?:-[\w-]+)?\s*:\s*(\d+)",
         "group": 1,
         "strict": True,
     },
     "source_total_bytes": {
-        "regex": r"Input\s+#0.*?Video:.*?NUMBER_OF_BYTES\s+:\s+(\d+)",
+        "regex": r"Input\s+#0.*?Video:.*?NUMBER_OF_BYTES(?:-[\w-]+)?\s*:\s*(\d+)",
         "group": 1,
         "strict": True,
     },
@@ -88,8 +88,8 @@ FFMPEG_RE_EXTRACTION: dict[str, dict[str, Any]] = {
         "group": (1, 2),
     },
     "psychovisual_tuning": {
-        "regex": r"x265\s+\[info\]:\s+tools:\s+(.*?)\s+rd=(\d+)\s+psy-rd=([\d\.]+)\s+rdoq=(\d+)\s+psy-rdoq=([\d\.]+)",
-        "group": (1, 2, 3, 4, 5),
+        "regex": r"x265\s+\[info\]:\s+tools:\s+rd=(\d+)\s+psy-rd=([\d\.]+)(?:\s+(.*?))?(?:\s+rdoq=(\d+))?(?:\s+psy-rdoq=([\d\.]+))?$",
+        "group": (3, 1, 2, 4, 5),
     },
     "bitstream_tools": {
         "regex": r"^(?=.*rskip\s+([\w=]+))?(?=.*nr-inter=(\d+))?(?=.*(signhide))?(?=.*(tmvp))?(?=.*(strong-intra-smoothing))?(?=.*lslices=(\d+))?.*",
@@ -104,7 +104,7 @@ FFMPEG_RE_EXTRACTION: dict[str, dict[str, Any]] = {
         "group": 0,
     },
     "preview_video_stream_data": {
-        "regex": r"Output\s+#0.*?Stream\s+#0:0.*?Video:\s*(\w+).*?,\s*([\w\d]+)\(([^)]+)\),\s*(\d+x\d+).*?(\d+(?:\.\d+)?) fps",
+        "regex": r"Output\s+#0.*?Stream\s+#0:0.*?Video:\s*(\w+).*?,\s*([\w\d]+)\((.+?)\),\s*(\d+x\d+).*?(\d+(?:\.\d+)?) fps",
         "group": (1, 2, 3, 4, 5),
         "strict": True,
     },
@@ -114,19 +114,19 @@ FFMPEG_RE_EXTRACTION: dict[str, dict[str, Any]] = {
         "default": ["unknown", "unknown"],
     },
     "preview_bps_raw": {
-        "regex": r"Output\s+#0.*?Video:.*?BPS\s+:\s+(\d+)",
+        "regex": r"(?:Output\s+#0.*?Video:.*?BPS(?:-[\w-]+)?\s*:\s*|encoded\s+\d+\s+frames\s+in\s+[\d\.]+\s*s\s+\([\d\.]+\s+fps\),\s+)(\d+(?:\.\d+)?)",
         "group": 1,
     },
     "preview_duration_raw": {
-        "regex": r"Output\s+#0.*?Video:.*?DURATION\s+:\s+(\d{2}:\d{2}:\d{2}\.\d+)",
+        "regex": r"(?:Output\s+#0.*?Video:.*?DURATION(?:-[\w-]+)?\s*:\s*|Lsize=\s*\S+\s+time=)(\d{2}:\d{2}:\d{2}\.\d+)",
         "group": 1,
     },
     "preview_frame_count": {
-        "regex": r"Output\s+#0.*?Video:.*?\n\s*NUMBER_OF_FRAMES\s*:\s*(\d+)",
+        "regex": r"(?:Output\s+#0.*?Video:.*?NUMBER_OF_FRAMES(?:-[\w-]+)?\s*:\s*|encoded\s+)(\d+)(?:\s+frames)?",
         "group": 1,
     },
     "preview_total_bytes": {
-        "regex": r"Output\s+#0.*?Video:.*?NUMBER_OF_BYTES\s+:\s+(\d+)",
+        "regex": r"(?:Output\s+#0.*?Video:.*?NUMBER_OF_BYTES(?:-[\w-]+)?\s*:\s*|video:)(\d+)(?:KiB)?",
         "group": 1,
     },
     "iframe_stats": {
@@ -169,9 +169,9 @@ VECTOR_MAP: dict[str, tuple[str, int]] = {
     "qcomp": ("rate_control_config", 1),
     "psy_rd": ("psychovisual_tuning", 2),
     "psy_rdoq": ("psychovisual_tuning", 4),
-    "deblock_alpha": ("deblocking_filter", 2),
-    "deblock_beta": ("deblocking_filter", 3),
-    "sao": ("deblocking_filter", 2),
+    "deblock_alpha": ("deblocking_filter", 0),
+    "deblock_beta": ("deblocking_filter", 1),
+    "sao": ("sao_enabled", 0),
     "weightb": ("weighting_hierarchy", 2),
     "me": ("motion_estimation", 0),
     "nr_inter": ("bitstream_tools", 1),
@@ -187,259 +187,483 @@ ConstraintRule = dict[str, float | int | str]
 ContextConstraintMap = dict[str, dict[str, ConstraintRule | float]]
 
 CONTEXT_CONSTRAINTS: ContextConstraintMap = {
-    "MODERN_DIGITAL_HDR_TO_SDR": {
+    "MODERN_DIGITAL_HDR_720": {
+        "crf": {
+            "min": 10.0,
+            "max": 15.9,
+            "label": "ARCHIVAL_QP_TARGET_RANGE",
+        },
+        "rc_lookahead": {
+            "min": 40,
+            "max": 140,
+            "label": "LOOKAHEAD_WINDOW_CAP",
+        },
         "psy_rd": {
-            "min": 1.0,
+            "min": 1.2,
             "max": 3.0,
-            "label": "TEXTURE_ACUITY_RESERVATION",
+            "label": "PERCEPTUAL_DETAIL_WEIGHT",
         },
         "psy_rdoq": {
-            "min": 1.0,
-            "max": 6.0,
-            "label": "QUANTIZATION_LATTICE_STABILITY",
-        },
-        "aq_strength": {
-            "min": 0.5,
-            "max": 1.5,
-            "label": "LUMA_DISTRIBUTION_BIAS",
-        },
-        "cbqpoffs": {
-            "min": -6,
-            "max": 0,
-            "label": "BT709_BLUE_SATURATION_GUARD",
-        },
-        "crqpoffs": {
-            "min": -6,
-            "max": 0,
-            "label": "BT709_RED_SATURATION_GUARD",
-        },
-        "deblock_alpha": {
-            "min": -4,
-            "max": 1,
-            "label": "PRIMARY_EDGE_PRESERVATION",
-        },
-        "deblock_beta": {"min": -4, "max": 1, "label": "TEXTURE_THRESHOLD_CONTROL"},
-        "qcomp": {
-            "min": 0.60,
-            "max": 0.80,
-            "label": "SPECULAR_HIGHLIGHT_BUFFER",
-        },
-        "bitrate_plateau_threshold": 0.015,
-    },
-    "DV_VINTAGE_FILM_HDR_TO_SDR": {
-        "psy_rd": {
             "min": 1.5,
-            "max": 3.5,
-            "label": "GRAIN_ACUITY_RESERVATION",
-        },
-        "psy_rdoq": {
-            "min": 1.0,
-            "max": 10.0,
-            "label": "GRAIN_LATTICE_ANCHOR",
+            "max": 8.0,
+            "label": "TEXTURE_ENERGY_ANCHOR",
         },
         "aq_strength": {
-            "min": 0.8,
-            "max": 1.6,
-            "label": "FILM_STOCK_TEXTURE_BIAS",
+            "min": 0.6,
+            "max": 1.5,
+            "label": "SHADOW_GRADIENT_AQ_BIAS",
         },
         "cbqpoffs": {
             "min": -6,
             "max": -1,
-            "label": "PHOTOCHEMICAL_BLUE_PROTECTION",
+            "label": "BLUE_CHROMA_QP_OFFSET",
         },
         "crqpoffs": {
             "min": -6,
             "max": -1,
-            "label": "PHOTOCHEMICAL_RED_PROTECTION",
+            "label": "RED_CHROMA_QP_OFFSET",
         },
         "deblock_alpha": {
             "min": -4,
-            "max": -1,
-            "label": "GRAIN_SHARPEN_BIAS",
+            "max": 0,
+            "label": "DEBLOCK_ALPHA_OFFSET",
         },
-        "deblock_beta": {"min": -4, "max": -1, "label": "GRAIN_THRESHOLD_CONTROL"},
-        "qcomp": {
-            "min": 0.70,
-            "max": 0.85,
-            "label": "ENTROPY_BUFFER_FLEX",
-        },
-        "nr_inter": {
-            "min": 0,
-            "max": 800,
-            "label": "GRAIN_TAX_NEGOTIATOR",
-        },
-        "bitrate_plateau_threshold": 0.025,
-    },
-    "DV_STREAM_HYBRID_HDR_TO_SDR": {
-        "psy_rd": {
-            "min": 0.5,
-            "max": 2.0,
-            "label": "ARTIFACT_TRANSPARENCY_FILTER",
-        },
-        "psy_rdoq": {
-            "min": 0.5,
-            "max": 5.0,
-            "label": "QUANTIZATION_PRECISION_ANCHOR",
-        },
-        "aq_strength": {
-            "min": 0.4,
-            "max": 1.2,
-            "label": "STREAM_DE_BANDING_BIAS",
-        },
-        "cbqpoffs": {
+        "deblock_beta": {
             "min": -4,
             "max": 0,
-            "label": "STREAM_CHROMA_RECOVERY",
+            "label": "DEBLOCK_BETA_OFFSET",
         },
-        "crqpoffs": {"min": -4, "max": 0, "label": "STREAM_CHROMA_RECOVERY"},
-        "deblock_alpha": {
-            "min": -2,
-            "max": 1,
-            "label": "RECONSTRUCTIVE_SMOOTHING",
-        },
-        "deblock_beta": {"min": -2, "max": 1, "label": "BLOCK_THRESHOLD_REPAIR"},
-        "qcomp": {
-            "min": 0.55,
-            "max": 0.70,
-            "label": "STREAM_FLICKER_SUPPRESSION",
-        },
-        "nr_inter": {
-            "min": 0,
-            "max": 500,
-            "label": "STREAM_REPAIR_STABILIZATION",
-        },
-        "bitrate_plateau_threshold": 0.010,
-    },
-    "ANIME_MODERN_DIGITAL": {
-        "psy_rd": {
-            "min": 0.4,
-            "max": 2.5,
-            "label": "LINE_ACUITY_RESERVATION",
-        },
-        "psy_rdoq": {
-            "min": 1.0,
-            "max": 10.0,
-            "label": "GRADIENT_LATTICE_ANCHOR",
-        },
-        "aq_strength": {
-            "min": 0.4,
-            "max": 1.3,
-            "label": "INK_WORK_DISTRIBUTION",
-        },
-        "cbqpoffs": {
-            "min": -4,
-            "max": 0,
-            "label": "ANIME_CHROMA_GUARD",
-        },
-        "crqpoffs": {"min": -4, "max": 0, "label": "ANIME_CHROMA_GUARD"},
-        "deblock_alpha": {
-            "min": -4,
-            "max": 0,
-            "label": "LINE_ART_ACUITY",
-        },
-        "deblock_beta": {"min": -4, "max": 0, "label": "FLAT_TEXTURE_RESERVATION"},
         "bframes": {
             "min": 4,
             "max": 16,
-            "label": "TEMPORAL_EFFICIENCY_GAUGE",
+            "label": "MAX_CONSECUTIVE_BFRAMES",
         },
         "qcomp": {
-            "min": 0.55,
-            "max": 0.75,
-            "label": "SCENE_ENERGY_BUFFER",
+            "min": 0.68,
+            "max": 0.85,
+            "label": "COMPLEXITY_CURVE_COMPRESSION",
         },
-        "bitrate_plateau_threshold": 0.006,
+        "bitrate_plateau_threshold": 0.025,
     },
-    "ANIME_VINTAGE_DARK": {
+    "DV_VINTAGE_FILM_HDR_720": {
+        "crf": {
+            "min": 10.0,
+            "max": 15.9,
+            "label": "ARCHIVAL_QP_TARGET_RANGE",
+        },
+        "rc_lookahead": {
+            "min": 40,
+            "max": 160,
+            "label": "GRAIN_LOOKAHEAD_WINDOW_CAP",
+        },
         "psy_rd": {
-            "min": 0.4,
-            "max": 2.0,
-            "label": "GRAIN_TEXTURE_RESERVATION",
+            "min": 1.8,
+            "max": 3.5,
+            "label": "GRAIN_DETAIL_WEIGHT",
         },
         "psy_rdoq": {
-            "min": 0.5,
-            "max": 6.0,
-            "label": "TEMPORAL_GRAIN_ANCHOR",
+            "min": 2.0,
+            "max": 12.0,
+            "label": "GRAIN_TEXTURE_ANCHOR",
         },
         "aq_strength": {
             "min": 0.8,
             "max": 1.6,
-            "label": "SHADOW_LUMA_RECOVERY",
+            "label": "GRAIN_VARIANCE_AQ_BIAS",
         },
         "cbqpoffs": {
             "min": -6,
             "max": -1,
-            "label": "CHROMA_NOISE_SUPPRESSION",
+            "label": "BLUE_CHROMA_QP_OFFSET",
         },
-        "crqpoffs": {"min": -6, "max": -1, "label": "CHROMA_NOISE_SUPPRESSION"},
+        "crqpoffs": {
+            "min": -6,
+            "max": -1,
+            "label": "RED_CHROMA_QP_OFFSET",
+        },
         "deblock_alpha": {
-            "min": -3,
-            "max": 0,
-            "label": "INK_LINE_INTEGRITY",
+            "min": -4,
+            "max": -1,
+            "label": "GRAIN_DEBLOCK_ALPHA_OFFSET",
         },
         "deblock_beta": {
-            "min": -3,
-            "max": 1,
-            "label": "MURKY_GRADIENT_STABILIZER",
+            "min": -4,
+            "max": -1,
+            "label": "GRAIN_DEBLOCK_BETA_OFFSET",
+        },
+        "qcomp": {
+            "min": 0.72,
+            "max": 0.88,
+            "label": "GRAIN_CURVE_COMPRESSION",
         },
         "nr_inter": {
             "min": 0,
-            "max": 1000,
-            "label": "NOISE_TAX_NEGOTIATOR",
+            "max": 200,
+            "label": "INTER_FRAME_NOISE_REDUCTION",
         },
-        "qcomp": {
-            "min": 0.65,
-            "max": 0.85,
-            "label": "GRAIN_FLEX_CURVE",
-        },
-        "bitrate_plateau_threshold": 0.018,
+        "bitrate_plateau_threshold": 0.035,
     },
-    "CGI_HYBRID": {
+    "DV_STREAM_HYBRID_HDR_720": {
+        "crf": {
+            "min": 10.0,
+            "max": 15.9,
+            "label": "ARCHIVAL_QP_TARGET_RANGE",
+        },
+        "rc_lookahead": {
+            "min": 40,
+            "max": 140,
+            "label": "WEB_LOOKAHEAD_WINDOW_CAP",
+        },
         "psy_rd": {
-            "min": 0.5,
+            "min": 1.0,
             "max": 2.5,
-            "label": "SIMULATED_TEXTURE_PRECISION",
+            "label": "WEB_DETAIL_WEIGHT",
         },
         "psy_rdoq": {
             "min": 1.0,
             "max": 6.0,
-            "label": "SPECULAR_HIGHLIGHT_ANCHOR",
+            "label": "WEB_TEXTURE_ENERGY_ANCHOR",
         },
         "aq_strength": {
-            "min": 0.4,
-            "max": 1.1,
-            "label": "VOLUMETRIC_GRADIENT_PROTECTION",
+            "min": 0.6,
+            "max": 1.3,
+            "label": "WEB_DARK_GRADIENT_AQ_BIAS",
         },
         "cbqpoffs": {
-            "min": -4,
+            "min": -5,
             "max": 0,
-            "label": "ATMOSPHERIC_SCATTERING_GUARD",
+            "label": "BLUE_CHROMA_QP_OFFSET",
         },
         "crqpoffs": {
-            "min": -4,
+            "min": -5,
             "max": 0,
-            "label": "ORGANIC_SUBSURFACE_STABILITY",
+            "label": "RED_CHROMA_QP_OFFSET",
         },
         "deblock_alpha": {
             "min": -3,
-            "max": 1,
-            "label": "SHADOW_DITHER_RESERVATION",
+            "max": 0,
+            "label": "WEB_DEBLOCK_ALPHA_OFFSET",
         },
         "deblock_beta": {
             "min": -3,
-            "max": 1,
-            "label": "GRADIENT_SMOOTHING_CONTROL",
+            "max": 0,
+            "label": "WEB_DEBLOCK_BETA_OFFSET",
+        },
+        "qcomp": {
+            "min": 0.65,
+            "max": 0.80,
+            "label": "WEB_CURVE_COMPRESSION",
+        },
+        "nr_inter": {
+            "min": 0,
+            "max": 150,
+            "label": "WEB_INTER_FRAME_NOISE_REDUCTION",
+        },
+        "bitrate_plateau_threshold": 0.020,
+    },
+    "ANIME_MODERN_DIGITAL_720": {
+        "crf": {
+            "min": 10.0,
+            "max": 15.9,
+            "label": "ARCHIVAL_QP_TARGET_RANGE",
+        },
+        "rc_lookahead": {
+            "min": 40,
+            "max": 160,
+            "label": "ANIME_LOOKAHEAD_WINDOW_CAP",
+        },
+        "psy_rd": {
+            "min": 1.0,
+            "max": 2.5,
+            "label": "LINE_DETAIL_WEIGHT",
+        },
+        "psy_rdoq": {
+            "min": 1.2,
+            "max": 10.0,
+            "label": "GRADIENT_TEXTURE_ANCHOR",
+        },
+        "aq_strength": {
+            "min": 0.6,
+            "max": 1.4,
+            "label": "EDGE_DARK_AQ_BIAS",
+        },
+        "cbqpoffs": {
+            "min": -5,
+            "max": 0,
+            "label": "BLUE_CHROMA_QP_OFFSET",
+        },
+        "crqpoffs": {
+            "min": -5,
+            "max": 0,
+            "label": "RED_CHROMA_QP_OFFSET",
+        },
+        "deblock_alpha": {
+            "min": -4,
+            "max": -1,
+            "label": "LINE_DEBLOCK_ALPHA_OFFSET",
+        },
+        "deblock_beta": {
+            "min": -4,
+            "max": 0,
+            "label": "GRADIENT_DEBLOCK_BETA_OFFSET",
+        },
+        "bframes": {
+            "min": 4,
+            "max": 16,
+            "label": "MAX_CONSECUTIVE_BFRAMES",
+        },
+        "qcomp": {
+            "min": 0.65,
+            "max": 0.80,
+            "label": "SCENE_CURVE_COMPRESSION",
+        },
+        "bitrate_plateau_threshold": 0.020,
+    },
+    "ANIME_VINTAGE_DARK_720": {
+        "crf": {
+            "min": 10.0,
+            "max": 15.9,
+            "label": "ARCHIVAL_QP_TARGET_RANGE",
+        },
+        "rc_lookahead": {
+            "min": 40,
+            "max": 160,
+            "label": "VINTAGE_LOOKAHEAD_WINDOW_CAP",
+        },
+        "psy_rd": {
+            "min": 1.0,
+            "max": 2.5,
+            "label": "VINTAGE_DETAIL_WEIGHT",
+        },
+        "psy_rdoq": {
+            "min": 1.2,
+            "max": 8.0,
+            "label": "VINTAGE_TEXTURE_ANCHOR",
+        },
+        "aq_strength": {
+            "min": 0.8,
+            "max": 1.6,
+            "label": "SHADOW_DARK_AQ_BIAS",
+        },
+        "cbqpoffs": {
+            "min": -6,
+            "max": -1,
+            "label": "BLUE_CHROMA_QP_OFFSET",
+        },
+        "crqpoffs": {
+            "min": -6,
+            "max": -1,
+            "label": "RED_CHROMA_QP_OFFSET",
+        },
+        "deblock_alpha": {
+            "min": -3,
+            "max": -1,
+            "label": "CEL_DEBLOCK_ALPHA_OFFSET",
+        },
+        "deblock_beta": {
+            "min": -3,
+            "max": 0,
+            "label": "DARK_GRADIENT_DEBLOCK_BETA_OFFSET",
+        },
+        "bframes": {
+            "min": 4,
+            "max": 16,
+            "label": "VINTAGE_MAX_CONSECUTIVE_BFRAMES",
+        },
+        "nr_inter": {
+            "min": 0,
+            "max": 250,
+            "label": "VINTAGE_INTER_FRAME_NOISE_REDUCTION",
+        },
+        "qcomp": {
+            "min": 0.70,
+            "max": 0.85,
+            "label": "GRAIN_CURVE_COMPRESSION",
+        },
+        "bitrate_plateau_threshold": 0.030,
+    },
+    "DVD_ANIME_480": {
+        "crf": {
+            "min": 10.0,
+            "max": 15.9,
+            "label": "ARCHIVAL_QP_TARGET_RANGE",
+        },
+        "rc_lookahead": {
+            "min": 40,
+            "max": 160,
+            "label": "DVD_LOOKAHEAD_WINDOW_CAP",
+        },
+        "psy_rd": {
+            "min": 1.0,
+            "max": 2.5,
+            "label": "DVD_DETAIL_WEIGHT",
+        },
+        "psy_rdoq": {
+            "min": 1.0,
+            "max": 6.0,
+            "label": "DVD_TEXTURE_ANCHOR",
+        },
+        "aq_strength": {
+            "min": 0.6,
+            "max": 1.3,
+            "label": "DVD_DARK_AQ_BIAS",
+        },
+        "cbqpoffs": {
+            "min": -5,
+            "max": 0,
+            "label": "DVD_BLUE_CHROMA_QP_OFFSET",
+        },
+        "crqpoffs": {
+            "min": -5,
+            "max": 0,
+            "label": "DVD_RED_CHROMA_QP_OFFSET",
+        },
+        "deblock_alpha": {
+            "min": -3,
+            "max": -1,
+            "label": "DVD_DEBLOCK_ALPHA_OFFSET",
+        },
+        "deblock_beta": {
+            "min": -3,
+            "max": 0,
+            "label": "DVD_DEBLOCK_BETA_OFFSET",
+        },
+        "bframes": {
+            "min": 4,
+            "max": 16,
+            "label": "DVD_MAX_CONSECUTIVE_BFRAMES",
+        },
+        "qcomp": {
+            "min": 0.65,
+            "max": 0.80,
+            "label": "DVD_CURVE_COMPRESSION",
+        },
+        "nr_inter": {
+            "min": 0,
+            "max": 200,
+            "label": "DVD_INTER_FRAME_NOISE_REDUCTION",
+        },
+        "bitrate_plateau_threshold": 0.025,
+    },
+    "CGI_HYBRID_720": {
+        "crf": {
+            "min": 10.0,
+            "max": 15.9,
+            "label": "ARCHIVAL_QP_TARGET_RANGE",
+        },
+        "rc_lookahead": {
+            "min": 40,
+            "max": 160,
+            "label": "CGI_LOOKAHEAD_WINDOW_CAP",
+        },
+        "ipratio": {
+            "min": 1.1,
+            "max": 1.5,
+            "label": "IP_QUANTIZER_RATIO",
+        },
+        "psy_rd": {
+            "min": 1.0,
+            "max": 2.5,
+            "label": "CGI_DETAIL_WEIGHT",
+        },
+        "psy_rdoq": {
+            "min": 1.2,
+            "max": 8.0,
+            "label": "CGI_TEXTURE_ANCHOR",
+        },
+        "aq_strength": {
+            "min": 0.6,
+            "max": 1.3,
+            "label": "CGI_VARIANCE_AQ_BIAS",
+        },
+        "cbqpoffs": {
+            "min": -5,
+            "max": 0,
+            "label": "CGI_BLUE_CHROMA_QP_OFFSET",
+        },
+        "crqpoffs": {
+            "min": -5,
+            "max": 0,
+            "label": "CGI_RED_CHROMA_QP_OFFSET",
+        },
+        "deblock_alpha": {
+            "min": -3,
+            "max": 0,
+            "label": "CGI_DEBLOCK_ALPHA_OFFSET",
+        },
+        "deblock_beta": {
+            "min": -3,
+            "max": 0,
+            "label": "CGI_DEBLOCK_BETA_OFFSET",
         },
         "bframes": {
             "min": 6,
             "max": 16,
-            "label": "TEMPORAL_VECTOR_EFFICIENCY",
+            "label": "CGI_MAX_CONSECUTIVE_BFRAMES",
         },
         "qcomp": {
-            "min": 0.60,
-            "max": 0.75,
-            "label": "LIGHTING_DRIFT_BUFFER",
+            "min": 0.68,
+            "max": 0.82,
+            "label": "CGI_CURVE_COMPRESSION",
         },
-        "bitrate_plateau_threshold": 0.010,
+        "bitrate_plateau_threshold": 0.020,
+    },
+    "ANIME_WEB_720": {
+        "crf": {
+            "min": 10.0,
+            "max": 15.9,
+            "label": "ARCHIVAL_QP_TARGET_RANGE",
+        },
+        "rc_lookahead": {
+            "min": 40,
+            "max": 160,
+            "label": "WEB_LOOKAHEAD_WINDOW_CAP",
+        },
+        "psy_rd": {
+            "min": 1.0,
+            "max": 2.5,
+            "label": "WEB_DETAIL_WEIGHT",
+        },
+        "psy_rdoq": {
+            "min": 1.2,
+            "max": 8.0,
+            "label": "WEB_TEXTURE_ANCHOR",
+        },
+        "aq_strength": {
+            "min": 0.6,
+            "max": 1.4,
+            "label": "WEB_DARK_AQ_BIAS",
+        },
+        "cbqpoffs": {
+            "min": -5,
+            "max": 0,
+            "label": "WEB_BLUE_CHROMA_QP_OFFSET",
+        },
+        "crqpoffs": {
+            "min": -5,
+            "max": 0,
+            "label": "WEB_RED_CHROMA_QP_OFFSET",
+        },
+        "deblock_alpha": {
+            "min": -3,
+            "max": -1,
+            "label": "WEB_DEBLOCK_ALPHA_OFFSET",
+        },
+        "deblock_beta": {
+            "min": -3,
+            "max": 0,
+            "label": "WEB_DEBLOCK_BETA_OFFSET",
+        },
+        "bframes": {
+            "min": 4,
+            "max": 16,
+            "label": "WEB_MAX_CONSECUTIVE_BFRAMES",
+        },
+        "qcomp": {
+            "min": 0.65,
+            "max": 0.80,
+            "label": "WEB_CURVE_COMPRESSION",
+        },
+        "bitrate_plateau_threshold": 0.022,
     },
 }

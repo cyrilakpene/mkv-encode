@@ -25,11 +25,17 @@ def populate_audio_registry(
     overall_success = True
 
     # LANGUAGE PRIORITIZATION: SORTING AUDIO ASSETS
-    # Sorts assets so that English ('eng') tracks are positioned first, followed by others,
-    # ensuring English takes primary index placement.
-    sorted_audio_assets = sorted(
-        audio_assets, key=lambda x: 0 if x.get("language", "").lower() == "eng" else 1
-    )
+    # Sorts assets so that English ('eng') tracks are positioned first when multiple tracks exist,
+    # while preserving single-track and non-English ordering generically.
+    if len(audio_assets) > 1:
+        sorted_audio_assets = sorted(
+            audio_assets,
+            key=lambda x: (
+                0 if str(x.get("language", "")).strip().lower() == "eng" else 1
+            ),
+        )
+    else:
+        sorted_audio_assets = list(audio_assets)
 
     # ASSET ITERATION & STAGING LOOP
     # Iterates over each audio asset with a re-indexed position, constructing its unique metadata URI key and populating the registry.

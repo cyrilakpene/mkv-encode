@@ -2,7 +2,7 @@
   "project_info": {
     "standard": {
       "//_version": "Semantic versioning for internal encoding pipeline tracking.",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "//_resolution": "Locked 16:9 aspect ratio for standard HD delivery.",
       "resolution": "1280:720",
       "//_codec": "HEVC encoder selected for superior efficiency at low bitrates.",
@@ -20,7 +20,7 @@
       },
       "suggestions": {
         "global_constraints": {
-          "//_comment": "Baseline logic for technical health and archival boundaries present in every x265 encode.",
+          "//_comment": "Baseline logic for technical health and maximum visual transparency in every x265 encode, prioritizing fidelity over file size and bitrate savings.",
           "bit_depth_integrity": {
             "//_trigger": "Enforces 10-bit archival standard via profile details audit.",
             "condition": "is_invalid_bit_depth == true",
@@ -35,478 +35,908 @@
             "priority": "standard",
             "reason": "Performance bottleneck detected; throughput is sub-industrial (< 0.5 FPS). Check filter-chain overhead."
           },
-          "bitrate_efficiency_governor": {
-            "//_trigger": "Triggers when 720p shrink factor is below 2.5 (industrial mandate).",
-            "condition": "is_bitrate_inefficient == true",
-            "target_key": ["crf"],
-            "operation": ["add"],
-            "step": [0.5],
-            "reason": "Bitrate is inefficient for 720p archival; increasing CRF incrementally from {current_val} to {suggested_absolute} to meet industrial storage mandates safely."
-          },
           "transparency_floor": {
-            "//_trigger": "Standardized audit for lack of archival transparency (Avg QP > 15.9).",
+            "//_trigger": "Standardized audit for lack of archival transparency (Avg QP > 15.9); lowers CRF to preserve visual quality.",
             "condition": "needs_transparency_boost == true",
             "target_key": ["crf"],
             "operation": ["subtract"],
-            "step": [1.0],
-            "priority": "high",
-            "reason": "Transparency floor violated; lowering CRF from {current_val} to {suggested_absolute} to force bit-allocation back to visually lossless standards."
-          },
-          "diminishing_returns_protection": {
-            "//_trigger": "Classification check for 'OVERKILL' bit density (BPPF > 0.30).",
-            "condition": "bit_density_status == 'OVERKILL'",
-            "target_key": ["crf"],
-            "operation": ["add"],
             "step": [0.5],
-            "priority": "standard",
-            "reason": "Perceptual diminishing returns detected; relaxing CRF from {current_val} to {suggested_absolute} to prevent bitrate bloat above archival standards."
+            "priority": "high",
+            "reason": "Transparency floor violated; lowering CRF from {current_val} to {suggested_absolute} to pull QP back toward the target transparency range."
           }
         },
         "type_specific_logic": {
           "DOLBY_VISION_HDR": {
-            "MODERN_DIGITAL_HDR": {
-              "//_logic_target": "Maintain absolute luma precision and chroma saturation for Dolby-to-Standard HDR conversion.",
+            "MODERN_DIGITAL_HDR_720": {
+              "//_logic_target": "Dynamically adjust x265 encoding parameters for 720p HDR-to-SDR archival or HDR mastering workflows while maximizing visual transparency and detail retention over file size.",
               "adjustments": {
                 "deblock": {
-                  "//_trigger": "High-bitrate ceiling (> 1.10 ratio) with low shrink factor.",
-                  "condition": "trigger_placebo_encode == true",
+                  "//_trigger": "High-bitrate headroom (ratio greater than 1.10) with low shrink factor.",
+                  "condition": "trigger_placebo_encode == true and needs_transparency_boost == false",
+                  "target_key": ["deblock"],
                   "priority": "standard",
                   "operation": ["subtract"],
                   "step": [1],
-                  "reason": "Pushes the {current_val} baseline to {suggested_absolute}; leverages available bitrate to preserve micro-textures like skin pores and fabric weave that are often smoothed over during tonemapping."
+                  "reason": "Decreases deblock from {current_val} to {suggested_absolute} when bitrate headroom is high to reduce loop-filter smoothing and retain fine 720p edge and texture detail."
+                },
+                "deblock_recovery": {
+                  "//_trigger": "Raise deblock back when transparency boost is needed.",
+                  "condition": "needs_transparency_boost == true",
+                  "target_key": ["deblock"],
+                  "priority": "high",
+                  "operation": ["add"],
+                  "step": [1],
+                  "reason": "Increases deblock from {current_val} to {suggested_absolute} during transparency recovery to help smooth block boundaries if lowering filter strength caused artifacts."
                 },
                 "psy-rd": {
-                  "//_trigger": "GOP stability fluctuation (P/B QP delta > 5.0).",
-                  "condition": "trigger_psy_boost == true",
+                  "//_trigger": "GOP stability fluctuation (P/B QP delta greater than 5.0).",
+                  "condition": "trigger_psy_boost == true and needs_transparency_boost == false",
+                  "target_key": ["psy-rd"],
                   "priority": "standard",
                   "operation": ["add"],
                   "step": [0.2],
-                  "reason": "Increases the {current_val} baseline to {suggested_absolute}; tighter edge anchoring is required for static HDR10 mapping to maintain consistency in specular highlights across B-frames."
+                  "reason": "Raises psy-rd from {current_val} to {suggested_absolute} to strengthen perceptual detail and edge retention when P/B QP deltas fluctuate across frames."
+                },
+                "psy_rd_recovery": {
+                  "//_trigger": "Ease psy-rd boost back when transparency boost is needed.",
+                  "condition": "needs_transparency_boost == true",
+                  "target_key": ["psy-rd"],
+                  "priority": "high",
+                  "operation": ["subtract"],
+                  "step": [0.2],
+                  "reason": "Lowers psy-rd from {current_val} to {suggested_absolute} during transparency recovery to temper aggressive psychovisual detail weighting."
                 },
                 "cbqpoffs": {
-                  "//_trigger": "Chroma wash-out detected (transparency drift > 2.5).",
+                  "//_trigger": "Chroma precision adjustment triggered (transparency drift greater than 2.5).",
                   "condition": "trigger_chroma_precision == true",
+                  "target_key": ["cbqpoffs"],
                   "priority": "standard",
                   "operation": ["subtract"],
                   "step": [1],
-                  "reason": "Deepens blue-channel precision from {current_val} to {suggested_absolute}; prevents the 'graying' of vibrant skies and atmospheric blues when moving from Rec.2020 to BT.709."
+                  "reason": "Lowers cbqpoffs from {current_val} to {suggested_absolute} to assign lower QPs (more bits) to blue-difference chroma when chroma drift is detected."
                 },
                 "crqpoffs": {
-                  "//_trigger": "Chroma wash-out detected (transparency drift > 2.5).",
+                  "//_trigger": "Chroma precision adjustment triggered (transparency drift greater than 2.5).",
                   "condition": "trigger_chroma_precision == true",
+                  "target_key": ["crqpoffs"],
                   "priority": "standard",
                   "operation": ["subtract"],
                   "step": [1],
-                  "reason": "Deepens red-channel precision from {current_val} to {suggested_absolute}; vital for maintaining skin-tone 'blood-flow' and warmth without the original Dolby Vision dynamic RPU instructions."
+                  "reason": "Lowers crqpoffs from {current_val} to {suggested_absolute} to assign lower QPs (more bits) to red-difference chroma for better preservation of reds and skin tones."
                 },
                 "qg-size": {
-                  "//_trigger": "Aggressive bit-spend (> 10.0 Mb/s) on clean source.",
+                  "//_trigger": "High bitrate headroom on a 720p source flagged as OVERKILL.",
                   "condition": "bitrate_mbps > 10.0 and bit_density_status == 'OVERKILL'",
+                  "target_key": ["qg-size"],
                   "priority": "high",
                   "operation": ["force_set"],
                   "values": [8],
-                  "reason": "Forces quantization grid from {current_val} to {suggested_absolute} to prevent the encoder from 'hallucinating' detail in clean digital gradients."
+                  "reason": "Sets qg-size from {current_val} to {suggested_absolute} (8x8) to allow finer localized quantization groups where 720p bitrate headroom is high."
                 },
                 "sao": {
-                  "//_trigger": "Preserve highlights unless banding risk is high.",
-                  "condition": "trigger_sao_kill == true and bit_density_status == 'ARCHIVAL'",
+                  "//_trigger": "Disable SAO whenever SAO-kill is triggered to preserve fine edges and micro-texture.",
+                  "condition": "trigger_sao_kill == true",
+                  "target_key": ["sao"],
                   "priority": "high",
                   "operation": ["force_set"],
                   "values": [0],
-                  "reason": "Hard-kills SAO, transitioning from {current_val} to {suggested_absolute} only when bitrate is within archival bounds to protect line-art sharpness."
+                  "reason": "Sets SAO from {current_val} to {suggested_absolute} (disabled) to prevent SAO smoothing across fine detail and edges."
                 },
                 "aq-strength": {
-                  "//_trigger": "Complexity > 18.0 with low bitrate (< 6.0 Mb/s) (Dark scene protection).",
-                  "condition": "trigger_dark_scene_crush == true",
+                  "//_trigger": "High complexity (greater than 18.0) with low bitrate (less than 6.0 Mb/s) triggering dark-scene protection.",
+                  "condition": "trigger_dark_scene_crush == true and needs_transparency_boost == false",
+                  "target_key": ["aq-strength"],
                   "priority": "standard",
                   "operation": ["add"],
                   "step": [0.1],
-                  "reason": "Boosts the {current_val} baseline to {suggested_absolute}; prevents black-level crushing and macroblocking in the deep shadows of modern 'low-light' digital cinematography."
+                  "reason": "Increases aq-strength from {current_val} to {suggested_absolute} to allocate more bits to low-variance and shadow regions under high complexity and tight bitrate."
                 },
-                "bitrate_management": {
-                  "//_trigger": "Storage bloat (> 120 MB/min) or oversized short-form files.",
-                  "condition": "trigger_storage_bloat == true",
+                "aq_strength_recovery": {
+                  "//_trigger": "Ease AQ strength back when transparency boost is needed.",
+                  "condition": "needs_transparency_boost == true",
+                  "target_key": ["aq-strength"],
                   "priority": "high",
-                  "target_key": ["crf", "preset", "qcomp", "rc-lookahead"],
-                  "operation": ["add", "force_set", "subtract", "add"],
-                  "step": [0.5, 0, 0.05, 20],
-                  "values": [0, "slower", 0, 0],
+                  "operation": ["subtract"],
+                  "step": [0.1],
+                  "reason": "Lowers aq-strength from {current_val} to {suggested_absolute} during transparency recovery to rebalance adaptive quantization."
+                },
+                "crf_transparency_recovery": {
+                  "//_trigger": "Lower CRF when transparency boost is triggered to reduce QP.",
+                  "condition": "needs_transparency_boost == true",
+                  "target_key": ["crf"],
+                  "priority": "high",
+                  "operation": ["subtract"],
+                  "step": [0.5],
+                  "reason": "Lowers CRF by 0.5 from {current_val} to {suggested_absolute} to spend more bits and bring frame QPs back toward the target range."
+                },
+                "lookahead_and_search_refinement": {
+                  "//_trigger": "High data-rate/lookahead refinement on 720p HDR without raising CRF or flattening qcomp.",
+                  "condition": "trigger_storage_bloat == true and needs_transparency_boost == false",
+                  "priority": "standard",
+                  "target_key": ["preset", "rc-lookahead"],
+                  "operation": ["force_set", "add"],
+                  "step": [0, 20],
+                  "values": ["slower", 0],
                   "reasons": [
-                    "Storage bloat detected. Relaxing CRF by +0.5 to {suggested_absolute} to curb excessive file sizing.",
-                    "Escalating analysis preset to {suggested_absolute} to maximize compression efficiency without destroying render performance.",
-                    "Trimming qcomp by -0.05 to {suggested_absolute} to flatten bitrate distribution on high-density sections.",
-                    "Extending temporal lookahead buffer, moving target from {current_val} to {suggested_absolute}, to uncover deep frame redundancies."
+                    "Sets preset from {current_val} to {suggested_absolute} for deeper motion and mode search to preserve detail.",
+                    "Increases rc-lookahead by 20 from {current_val} to {suggested_absolute} to give rate control a wider lookahead window for bit allocation."
                   ]
                 }
               }
             },
-            "DV_VINTAGE_FILM_HDR": {
-              "//_logic_target": "Maintain organic grain structure and prevent temporal shimmering in vintage 35mm/70mm scans.",
+            "DV_VINTAGE_FILM_HDR_720": {
+              "//_logic_target": "Dynamically adjust x265 encoding parameters for 720p HDR/Dolby Vision vintage film workflows to maximize grain retention and visual transparency over file size.",
               "adjustments": {
                 "psy-rdoq": {
-                  "//_trigger": "GOP stability fluctuation (P/B QP delta > 5.0).",
-                  "condition": "trigger_rdoq_anchor == true",
+                  "//_trigger": "GOP stability fluctuation (P/B QP delta greater than 5.0).",
+                  "condition": "trigger_rdoq_anchor == true and needs_transparency_boost == false",
+                  "target_key": ["psy-rdoq"],
                   "priority": "standard",
                   "operation": ["add"],
                   "step": [0.2],
-                  "reason": "Increases the {current_val} baseline toward {suggested_absolute}; anchors the grain more aggressively to the frame registry to stop it from 'swimming' during static shots with high grain density."
+                  "reason": "Increases psy-rdoq by 0.2 from {current_val} to {suggested_absolute} to strengthen psychovisual rate-distortion optimization and retain fine grain energy when P/B QP deltas fluctuate."
+                },
+                "psy_rdoq_recovery": {
+                  "//_trigger": "Increase psy-rdoq when transparency boost is needed.",
+                  "condition": "needs_transparency_boost == true",
+                  "target_key": ["psy-rdoq"],
+                  "priority": "high",
+                  "operation": ["add"],
+                  "step": [0.3],
+                  "reason": "Increases psy-rdoq by 0.3 from {current_val} to {suggested_absolute} during transparency recovery to preserve texture energy."
                 },
                 "psy-rd": {
-                  "//_trigger": "Texture softening detected (transparency drift > 3.0).",
-                  "condition": "trigger_grain_sharpen == true",
+                  "//_trigger": "Texture softening detected (transparency drift greater than 3.0).",
+                  "condition": "trigger_grain_sharpen == true and needs_transparency_boost == false",
+                  "target_key": ["psy-rd"],
                   "priority": "standard",
                   "operation": ["add"],
                   "step": [0.15],
-                  "reason": "Pushes the {current_val} baseline to {suggested_absolute}; ensures that the 'sharpness' of the photochemical grain is preserved through the libplacebo tonemapping pass."
+                  "reason": "Increases psy-rd by 0.15 from {current_val} to {suggested_absolute} to weight perceptual detail and edge sharpness more strongly when texture drift occurs."
+                },
+                "psy_rd_recovery": {
+                  "//_trigger": "Ease psy-rd boost back when transparency boost is needed.",
+                  "condition": "needs_transparency_boost == true",
+                  "target_key": ["psy-rd"],
+                  "priority": "high",
+                  "operation": ["subtract"],
+                  "step": [0.15],
+                  "reason": "Decreases psy-rd by 0.15 from {current_val} to {suggested_absolute} during transparency recovery to temper psychovisual detail weighting."
                 },
                 "qg-size": {
-                  "//_trigger": "High-frequency texture loss detected.",
+                  "//_trigger": "High-frequency texture loss detected on 720p grain.",
                   "condition": "trigger_qg_retention == true",
+                  "target_key": ["qg-size"],
                   "priority": "high",
                   "operation": ["force_set"],
                   "values": [8],
-                  "reason": "Strictly enforces the {suggested_absolute} quantization lock (transitioning from {current_val}); prevents the encoder from aggregating grain pixels into larger groups, which causes 'blocky' grain artifacts."
+                  "reason": "Sets qg-size from {current_val} to {suggested_absolute} (8x8) to allow finer localized quantization groups across dense 720p grain."
                 },
                 "deblock": {
-                  "//_trigger": "Bitrate throughput < 15.0 Mb/s (SDR 10-bit ceiling).",
-                  "condition": "trigger_anti_smudge == true",
+                  "//_trigger": "Bitrate throughput less than 15.0 Mb/s under anti-smudge condition.",
+                  "condition": "trigger_anti_smudge == true and needs_transparency_boost == false",
+                  "target_key": ["deblock"],
                   "priority": "standard",
                   "operation": ["subtract"],
                   "step": [1],
-                  "reason": "Lowers deblock from {current_val} toward {suggested_absolute}; weakens the internal filter to ensure it doesn't accidentally smudge the micro-texture of the film stock when bits are tight."
+                  "reason": "Decreases deblock by 1 from {current_val} to {suggested_absolute} to reduce loop-filter smoothing over fine film texture when bitrate headroom is tight."
+                },
+                "deblock_recovery": {
+                  "//_trigger": "Raise deblock back when transparency boost is needed.",
+                  "condition": "needs_transparency_boost == true",
+                  "target_key": ["deblock"],
+                  "priority": "high",
+                  "operation": ["add"],
+                  "step": [1],
+                  "reason": "Increases deblock by 1 from {current_val} to {suggested_absolute} during transparency recovery to help smooth block edges if needed."
                 },
                 "cbqpoffs": {
-                  "//_trigger": "Vintage color-timing drift > 2.0 (Teal/Blue spectrum).",
+                  "//_trigger": "Chroma precision triggered (color/transparency drift greater than 2.0).",
                   "condition": "trigger_chroma_precision == true",
+                  "target_key": ["cbqpoffs"],
                   "priority": "standard",
                   "operation": ["subtract"],
                   "step": [1],
-                  "reason": "Deepens blue-channel precision from {current_val} to {suggested_absolute}; vital for maintaining the 'mood' of vintage film-stock color timing (like Technicolor or early Ektachrome)."
+                  "reason": "Decreases cbqpoffs by 1 from {current_val} to {suggested_absolute} to assign lower QPs (more bits) to blue-difference chroma when chroma precision is triggered."
                 },
                 "crqpoffs": {
-                  "//_trigger": "Vintage color-timing drift > 2.0 (Red/Skin spectrum).",
+                  "//_trigger": "Chroma precision triggered (color/transparency drift greater than 2.0).",
                   "condition": "trigger_chroma_precision == true",
+                  "target_key": ["crqpoffs"],
                   "priority": "standard",
                   "operation": ["subtract"],
                   "step": [1],
-                  "reason": "Deepens red-channel precision from {current_val} to {suggested_absolute}; protects the saturation of chemical red dyes and skin tones against luma-shift during tonemapping."
+                  "reason": "Decreases crqpoffs by 1 from {current_val} to {suggested_absolute} to assign lower QPs (more bits) to red-difference chroma for better preservation of reds and skin tones."
                 },
-                "grain_tax_management": {
-                  "//_trigger": "Grain-tax overload (> 20.0 Mb/s @ 720p).",
-                  "condition": "trigger_grain_tax_overload == true",
+                "crf_transparency_recovery": {
+                  "//_trigger": "Lower CRF when transparency boost is triggered to reduce QP.",
+                  "condition": "needs_transparency_boost == true",
+                  "target_key": ["crf"],
                   "priority": "high",
-                  "target_key": ["crf", "psy-rdoq", "rc-lookahead"],
-                  "operation": ["add", "subtract", "add"],
-                  "step": [0.5, 0.3, 20],
-                  "values": [0, 0, 0],
-                  "reason": "Prevents 'noise-chasing' bloat; micro-adjusts CRF and reduces RDOQ precision while expanding the lookahead buffer (moving target to {suggested_absolute}) to find better temporal anchors for the grain structure."
+                  "operation": ["subtract"],
+                  "step": [0.5],
+                  "reason": "Decreases CRF by 0.5 from {current_val} to {suggested_absolute} to allocate more bits and pull frame QPs down toward the target range."
                 },
-                "efficiency_audit": {
-                  "//_trigger": "Archival viability failure (Shrink factor < 1.8).",
-                  "condition": "trigger_archival_failure == true",
-                  "priority": "critical",
-                  "target_key": ["preset", "crf", "qcomp"],
-                  "operation": ["force_set", "add", "subtract"],
-                  "step": [0, 0.5, 0.05],
-                  "values": ["slower", 0, 0],
+                "grain_lookahead_refinement": {
+                  "//_trigger": "High grain data rate at 720p; widens lookahead window without raising CRF or cutting psy-rdoq.",
+                  "condition": "trigger_grain_tax_overload == true and needs_transparency_boost == false",
+                  "priority": "standard",
+                  "target_key": ["rc-lookahead"],
+                  "operation": ["add"],
+                  "step": [20],
+                  "values": [0],
+                  "reason": "Increases rc-lookahead by 20 from {current_val} to {suggested_absolute} to give rate control a wider lookahead window across dense film grain without sacrificing detail."
+                },
+                "grain_search_refinement": {
+                  "//_trigger": "Deeper motion and mode search on 720p film without raising CRF or flattening qcomp.",
+                  "condition": "trigger_archival_failure == true and needs_transparency_boost == false",
+                  "priority": "standard",
+                  "target_key": ["preset"],
+                  "operation": ["force_set"],
+                  "step": [0],
+                  "values": ["slower"],
                   "reasons": [
-                    "Archival viability failure detected. Safely scaling analysis preset to {suggested_absolute} to maximize motion-vector precision without destroying render performance.",
-                    "Volumetric overflow detected. Relaxing CRF by +0.5 to {suggested_absolute} to ensure output remains strictly within archival quotas.",
-                    "Trimming qcomp by -0.05 to {suggested_absolute} to balance bitrate distribution across high-motion archival frames."
+                    "Sets preset from {current_val} to {suggested_absolute} for deeper motion and mode search to preserve film detail at slower encoding speed."
                   ]
                 }
               }
             },
-            "DV_STREAM_HYBRID_HDR": {
-              "//_logic_target": "Optimize high-bitrate stream sources for archival while preventing 'clay-face' and banding artifacts.",
+            "DV_STREAM_HYBRID_HDR_720": {
+              "//_logic_target": "Dynamically adjust x265 encoding parameters for 720p HDR/Dolby Vision WEB-DL sources to maximize visual transparency, chroma/gradient stability, and detail retention over file size.",
               "adjustments": {
                 "deblock": {
-                  "//_trigger": "Bitrate > 10.0 Mb/s (Sufficient overhead) or drift < 1.0 (High alignment).",
-                  "condition": "trigger_artifact_ignore == true or trigger_artifact_smooth == true",
+                  "//_trigger": "Bitrate greater than 10.0 Mb/s or drift less than 1.0 when smoothing/ignore triggers are active.",
+                  "condition": "(trigger_artifact_ignore == true or trigger_artifact_smooth == true) and needs_transparency_boost == false",
+                  "target_key": ["deblock"],
                   "priority": "standard",
                   "operation": ["add"],
                   "step": [1],
-                  "reason": "Moves the baseline from {current_val} toward {suggested_absolute}; leverages the higher bitrate to apply light smoothing, which eliminates residual micro-blocking from the original WEB-DL stream."
+                  "reason": "Increases deblock by 1 from {current_val} to {suggested_absolute} to strengthen loop-filter smoothing over residual blocking and ringing from the WEB-DL source."
+                },
+                "deblock_recovery": {
+                  "//_trigger": "Lower deblock back when transparency boost is needed.",
+                  "condition": "needs_transparency_boost == true",
+                  "target_key": ["deblock"],
+                  "priority": "high",
+                  "operation": ["subtract"],
+                  "step": [1],
+                  "reason": "Decreases deblock by 1 from {current_val} to {suggested_absolute} during transparency recovery to reduce loop-filter smoothing and restore fine edge detail."
                 },
                 "cbqpoffs": {
-                  "//_trigger": "Chroma drift > 4.5 detected (Tone-mapping saturation loss).",
+                  "//_trigger": "Chroma drift greater than 4.5 detected (skin-tone/chroma protection triggered).",
                   "condition": "trigger_skin_tone_protection == true",
+                  "target_key": ["cbqpoffs"],
                   "priority": "high",
                   "operation": ["subtract"],
                   "step": [2],
-                  "reason": "Critical chroma drift detected; pushes blue-channel precision from {current_val} to {suggested_absolute} to prevent 'clay-face' and unnatural color shifts during the HDR-to-SDR conversion."
+                  "reason": "Decreases cbqpoffs by 2 from {current_val} to {suggested_absolute} to assign lower QPs (more bits) to blue-difference chroma when high chroma drift is detected."
                 },
                 "crqpoffs": {
-                  "//_trigger": "Chroma drift > 4.5 detected (Tone-mapping saturation loss).",
+                  "//_trigger": "Chroma drift greater than 4.5 detected (skin-tone/chroma protection triggered).",
                   "condition": "trigger_skin_tone_protection == true",
+                  "target_key": ["crqpoffs"],
                   "priority": "high",
                   "operation": ["subtract"],
                   "step": [2],
-                  "reason": "Critical chroma drift detected; pushes red-channel precision from {current_val} to {suggested_absolute} to preserve the vibrancy of skin tones and warm highlights in the SDR container."
+                  "reason": "Decreases crqpoffs by 2 from {current_val} to {suggested_absolute} to assign lower QPs (more bits) to red-difference chroma for better preservation of reds and skin tones."
                 },
                 "aq-strength": {
-                  "//_trigger": "Pulsing risk detected and bitrate < 6.0 Mb/s (Banding mitigation).",
-                  "condition": "trigger_banding_risk == true",
+                  "//_trigger": "Banding risk detected with bitrate less than 6.0 Mb/s.",
+                  "condition": "trigger_banding_risk == true and needs_transparency_boost == false",
+                  "target_key": ["aq-strength"],
                   "priority": "standard",
                   "operation": ["add"],
                   "step": [0.2],
-                  "reason": "Increases the {current_val} baseline to {suggested_absolute}; protects tonemapped gradients in lower-bitrate environments to prevent 'staircase' banding in dark scenes or skyboxes."
+                  "reason": "Increases aq-strength by 0.2 from {current_val} to {suggested_absolute} to direct more bits toward low-variance and dark gradient regions where banding appears at lower bitrates."
+                },
+                "aq_strength_recovery": {
+                  "//_trigger": "Ease AQ strength back when transparency boost is needed.",
+                  "condition": "needs_transparency_boost == true",
+                  "target_key": ["aq-strength"],
+                  "priority": "high",
+                  "operation": ["subtract"],
+                  "step": [0.2],
+                  "reason": "Decreases aq-strength by 0.2 from {current_val} to {suggested_absolute} during transparency recovery to rebalance adaptive quantization."
                 },
                 "psy-rd": {
-                  "//_trigger": "Bitrate > 8.0 Mb/s and low buffer depth (Temporal noise scrub).",
-                  "condition": "trigger_texture_scrub == true",
+                  "//_trigger": "High bitrate with low buffer depth; gently tempers psy-rd without stripping fine detail.",
+                  "condition": "trigger_texture_scrub == true and needs_transparency_boost == false",
+                  "target_key": ["psy-rd"],
                   "priority": "standard",
                   "operation": ["subtract"],
-                  "step": [0.5],
-                  "reason": "Insufficient temporal windowing for the grain; reducing the {current_val} baseline to {suggested_absolute} to scrub ineffective noise and re-allocate bits to structural, tonemapped detail."
+                  "step": [0.2],
+                  "reason": "Decreases psy-rd by 0.2 from {current_val} to {suggested_absolute} to gently temper psychovisual boosting on harsh WEB-DL noise while preserving detail."
                 },
-                "redundancy_audit": {
-                  "//_trigger": "Shrink factor < 2.0 and mass ratio > 0.90 (Re-encode overkill).",
-                  "condition": "trigger_reencode_overkill == true",
-                  "priority": "critical",
-                  "target_key": ["crf", "preset", "qcomp"],
-                  "operation": ["add", "force_set", "subtract"],
-                  "step": [0.5, 0, 0.05],
-                  "values": [0, "slow", 0],
+                "psy_rd_recovery": {
+                  "//_trigger": "Restore psy-rd when transparency boost is needed.",
+                  "condition": "needs_transparency_boost == true",
+                  "target_key": ["psy-rd"],
+                  "priority": "high",
+                  "operation": ["add"],
+                  "step": [0.2],
+                  "reason": "Increases psy-rd by 0.2 from {current_val} to {suggested_absolute} during transparency recovery to restore perceptual detail weighting."
+                },
+                "crf_transparency_recovery": {
+                  "//_trigger": "Lower CRF when transparency boost is triggered to reduce QP.",
+                  "condition": "needs_transparency_boost == true",
+                  "target_key": ["crf"],
+                  "priority": "high",
+                  "operation": ["subtract"],
+                  "step": [0.5],
+                  "reason": "Decreases CRF by 0.5 from {current_val} to {suggested_absolute} to allocate more bits and pull frame QPs down toward the target range."
+                },
+                "stream_search_refinement": {
+                  "//_trigger": "Deeper motion and mode search on 720p WEB-DL without raising CRF or flattening qcomp.",
+                  "condition": "trigger_reencode_overkill == true and needs_transparency_boost == false",
+                  "priority": "standard",
+                  "target_key": ["preset"],
+                  "operation": ["force_set"],
+                  "step": [0],
+                  "values": ["slow"],
                   "reasons": [
-                    "Re-encode overkill detected. Relaxing CRF by +0.5 to {suggested_absolute} to push the shrink factor toward the 2.0x target.",
-                    "Escalating preset from {current_val} to {suggested_absolute} to maximize compression efficiency without burning excessive compute.",
-                    "Trimming qcomp by -0.05 to {suggested_absolute} to curb bit-waste on high-bitrate frame peaks."
+                    "Sets preset from {current_val} to {suggested_absolute} for deeper motion and mode analysis to improve quality retention."
                   ]
                 }
               }
             }
           },
           "STANDARD_SDR_BT709": {
-            "ANIME_MODERN_DIGITAL": {
-              "//_logic_target": "Protect line-art integrity and prevent gradient stepping in modern digital animation.",
+            "ANIME_MODERN_DIGITAL_720": {
+              "//_logic_target": "Dynamically adjust 720p x265 encoding parameters for modern digital animation to maximize line detail, gradient/chroma fidelity, and visual transparency over file size.",
               "adjustments": {
                 "psy-rd": {
-                  "//_trigger": "Ringing mitigation for transparency drift > 5.5 (720p 10-bit).",
-                  "condition": "trigger_ringing_reduction == true",
+                  "//_trigger": "Ringing/drift mitigation for high transparency drift at 720p 10-bit; lightly tempers psy-rd without softening linework.",
+                  "condition": "trigger_ringing_reduction == true and needs_transparency_boost == false",
+                  "target_key": ["psy-rd"],
                   "priority": "standard",
                   "operation": ["subtract"],
-                  "step": [0.5],
-                  "reason": "Reduces the {current_val} baseline to {suggested_absolute} to clean up temporal echoes and Gibbs-effect halos; ensures sharp structural outlines remain free of 'mosquito' artifacts."
+                  "step": [0.2],
+                  "reason": "Decreases psy-rd by 0.2 from {current_val} to {suggested_absolute} to gently temper psychovisual weighting around sharp edges while preserving line detail."
+                },
+                "psy_rd_recovery": {
+                  "//_trigger": "Restore psy-rd when transparency boost is needed.",
+                  "condition": "needs_transparency_boost == true",
+                  "target_key": ["psy-rd"],
+                  "priority": "high",
+                  "operation": ["add"],
+                  "step": [0.2],
+                  "reason": "Increases psy-rd by 0.2 from {current_val} to {suggested_absolute} during transparency recovery to restore psychovisual detail weighting."
                 },
                 "bframes": {
-                  "//_trigger": "Static scene optimization for P/B QP delta < 3.0.",
+                  "//_trigger": "Static scene optimization for P/B QP delta less than 3.0.",
                   "condition": "trigger_static_optimization == true",
+                  "target_key": ["bframes"],
                   "priority": "standard",
                   "operation": ["add"],
                   "step": [2],
-                  "reason": "High temporal redundancy detected; increases the {current_val}-frame baseline to {suggested_absolute} to maximize bit-efficiency in talking-head or low-motion sequences."
+                  "reason": "Increases bframes by 2 from {current_val} to {suggested_absolute} to allow more consecutive B-frames in low-motion or static animation shots."
                 },
                 "deblock_alpha": {
-                  "//_trigger": "Line-sharpening protocol for drift > 5.5 with HF loss.",
-                  "condition": "trigger_line_sharpen == true",
+                  "//_trigger": "Line-sharpening trigger for drift greater than 5.5 with high-frequency loss.",
+                  "condition": "trigger_line_sharpen == true and needs_transparency_boost == false",
+                  "target_key": ["deblock_alpha"],
                   "priority": "standard",
                   "operation": ["subtract"],
                   "step": [1],
-                  "reason": "Compensates for detected softening of animation contours; sharpens the deblock alpha from {current_val} to {suggested_absolute} to restore the 'bite' of character line-art."
+                  "reason": "Decreases deblock alpha by 1 from {current_val} to {suggested_absolute} to reduce loop-filter smoothing along edges and retain sharper linework."
+                },
+                "deblock_alpha_recovery": {
+                  "//_trigger": "Raise deblock alpha back when transparency boost is needed.",
+                  "condition": "needs_transparency_boost == true",
+                  "target_key": ["deblock_alpha"],
+                  "priority": "high",
+                  "operation": ["add"],
+                  "step": [1],
+                  "reason": "Increases deblock alpha by 1 from {current_val} to {suggested_absolute} during transparency recovery to restore loop-filter smoothing."
                 },
                 "deblock_beta": {
-                  "//_trigger": "Gradient uniformity stabilization for transparency drift > 6.0.",
-                  "condition": "trigger_gradient_stabilize == true",
+                  "//_trigger": "Gradient stability adjustment for transparency drift greater than 6.0.",
+                  "condition": "trigger_gradient_stabilize == true and needs_transparency_boost == false",
+                  "target_key": ["deblock_beta"],
                   "priority": "standard",
                   "operation": ["subtract"],
                   "step": [1],
-                  "reason": "Reinforcing bit-depth consistency; refines the beta-channel deblocker from {current_val} to {suggested_absolute} to prevent posterization in clean archival background art (e.g., skyboxes)."
+                  "reason": "Decreases deblock beta by 1 from {current_val} to {suggested_absolute} to reduce loop-filter threshold smoothing across background gradients."
+                },
+                "deblock_beta_recovery": {
+                  "//_trigger": "Raise deblock beta back when transparency boost is needed.",
+                  "condition": "needs_transparency_boost == true",
+                  "target_key": ["deblock_beta"],
+                  "priority": "high",
+                  "operation": ["add"],
+                  "step": [1],
+                  "reason": "Increases deblock beta by 1 from {current_val} to {suggested_absolute} during transparency recovery to restore loop-filter smoothing."
                 },
                 "qg-size": {
-                  "//_trigger": "Normalization of quantization across frames with high luma variance.",
+                  "//_trigger": "Quantization group stabilization across frames with high luma variance.",
                   "condition": "trigger_qg_stabilize == true",
+                  "target_key": ["qg-size"],
                   "priority": "high",
                   "operation": ["force_set"],
                   "values": [16],
-                  "reason": "Forces a {suggested_absolute} quantization grid (transitioning from {current_val}); prevents spatial flickering and maintains uniform texture density in high-contrast digital sequences."
+                  "reason": "Sets qg-size from {current_val} to {suggested_absolute} (16x16) to standardize localized quantization groups across high-variance frames."
                 },
                 "cbqpoffs": {
-                  "//_trigger": "Chroma starvation for drift > 4.0 at < 4.5 Mb/s.",
+                  "//_trigger": "Chroma starvation triggered for drift greater than 4.0 at bitrate less than 4.5 Mb/s.",
                   "condition": "trigger_chroma_starvation == true",
+                  "target_key": ["cbqpoffs"],
                   "priority": "standard",
                   "operation": ["subtract"],
                   "step": [1],
-                  "reason": "Protects 10-bit vibrancy; pushes blue-channel precision from {current_val} to {suggested_absolute} to prevent color bleeding or 'graying' in vibrant digital backgrounds."
+                  "reason": "Decreases cbqpoffs by 1 from {current_val} to {suggested_absolute} to assign lower QPs (more bits) to blue-difference chroma when chroma starvation is triggered."
                 },
                 "crqpoffs": {
-                  "//_trigger": "Chroma starvation for drift > 4.0 at < 4.5 Mb/s.",
+                  "//_trigger": "Chroma starvation triggered for drift greater than 4.0 at bitrate less than 4.5 Mb/s.",
                   "condition": "trigger_chroma_starvation == true",
+                  "target_key": ["crqpoffs"],
                   "priority": "standard",
                   "operation": ["subtract"],
                   "step": [1],
-                  "reason": "Protects 10-bit vibrancy; pushes red-channel precision from {current_val} to {suggested_absolute} to maintain the warmth of skin tones and special effects."
+                  "reason": "Decreases crqpoffs by 1 from {current_val} to {suggested_absolute} to assign lower QPs (more bits) to red-difference chroma for better preservation of reds and skin tones."
                 },
                 "scaling_engine": {
-                  "//_trigger": "Placebo-grade line integrity audit (BPPF > 0.20).",
+                  "//_trigger": "High bit-per-pixel-frame (greater than 0.20) line-integrity check.",
                   "condition": "trigger_placebo_lines == true",
                   "priority": "high",
                   "target_key": ["sws_flags"],
                   "operation": ["force_set"],
                   "values": ["spline+accurate_rnd+full_chroma_int"],
-                  "reason": "Bit-density allows for high-order scaling; forcing {suggested_absolute} (from {current_val}) with accurate rounding to protect sub-pixel line-art integrity during the downscale."
+                  "reason": "Sets sws_flags from {current_val} to {suggested_absolute} to use spline scaling with accurate rounding and full-chroma integer processing during downscaling."
                 },
-                "efficiency_audit": {
-                  "//_trigger": "Digital bloat detection (shrink < 4.0 and bitrate > 5.0 Mb/s).",
-                  "condition": "trigger_digital_bloat == true",
+                "crf_transparency_recovery": {
+                  "//_trigger": "Lower CRF when transparency boost is triggered to reduce QP.",
+                  "condition": "needs_transparency_boost == true",
+                  "target_key": ["crf"],
                   "priority": "high",
-                  "target_key": ["crf", "preset", "rc-lookahead", "qcomp"],
-                  "operation": ["add", "force_set", "add", "subtract"],
-                  "step": [0.5, 0, 20, 0.05],
-                  "values": [0, "slower", 0, 0],
+                  "operation": ["subtract"],
+                  "step": [0.5],
+                  "reason": "Decreases CRF by 0.5 from {current_val} to {suggested_absolute} to allocate more bits and pull frame QPs down toward the target range."
+                },
+                "line_and_lookahead_refinement": {
+                  "//_trigger": "Deeper motion/mode search and wider lookahead window on 720p digital anime without raising CRF or flattening qcomp.",
+                  "condition": "trigger_digital_bloat == true and needs_transparency_boost == false",
+                  "priority": "standard",
+                  "target_key": ["preset", "rc-lookahead"],
+                  "operation": ["force_set", "add"],
+                  "step": [0, 20],
+                  "values": ["slower", 0],
                   "reasons": [
-                    "Digital bloat detected. Relaxing CRF by +0.5 to {suggested_absolute} to curb runaway allocation on dense frames.",
-                    "Escalating analysis preset to {suggested_absolute} to provide compute depth for high-bitrate frame evaluation without destroying render performance.",
-                    "Extending temporal lookahead window by +20 frames to {suggested_absolute} for better motion vector planning across complex frames.",
-                    "Trimming qcomp by -0.05 to {suggested_absolute} to curb bloat while keeping high-motion sakuga sequences structurally sound."
+                    "Sets preset from {current_val} to {suggested_absolute} for deeper motion and mode analysis to improve line and texture retention.",
+                    "Increases rc-lookahead by 20 from {current_val} to {suggested_absolute} to give rate control a wider lookahead window for bit allocation."
                   ]
                 }
               }
             },
-            "ANIME_VINTAGE_DARK": {
-              "//_logic_target": "Stabilize low-light cel textures and prevent shadow crawling in vintage dark palettes.",
+            "ANIME_VINTAGE_DARK_720": {
+              "//_logic_target": "Dynamically adjust 720p x265 encoding parameters for dark vintage cel animation to maximize shadow stability, line/grain fidelity, and visual transparency over file size.",
               "adjustments": {
                 "cbqpoffs": {
-                  "//_trigger": "Luminance shadow precision recovery for drift > 5.0.",
-                  "condition": "trigger_shadow_precision == true",
+                  "//_trigger": "Shadow precision trigger for drift greater than 5.0.",
+                  "condition": "trigger_shadow_precision == true and needs_transparency_boost == false",
+                  "target_key": ["cbqpoffs"],
                   "priority": "standard",
                   "operation": ["subtract"],
                   "step": [1],
-                  "reason": "Deepens blue-channel precision from {current_val} to {suggested_absolute}; essential for preventing 'purple-tinted' macroblocking in deep noir shadows and maintaining background depth."
+                  "reason": "Decreases cbqpoffs by 1 from {current_val} to {suggested_absolute} to assign lower QPs (more bits) to blue-difference chroma in dark scenes when shadow precision is triggered."
                 },
-                "psy-rd": {
-                  "//_trigger": "Ink-line ghosting suppression for bitrates > 8.5 Mb/s (720p ceiling).",
-                  "condition": "trigger_ink_line_ghosting == true",
-                  "priority": "standard",
-                  "operation": ["subtract"],
-                  "step": [0.3],
-                  "reason": "Reduces the {current_val} baseline to {suggested_absolute}; prevents the 'psycho-visual' engine from over-sharpening ink-lines, which can cause them to leave temporal 'ghost' trails during pans."
-                },
-                "deblock": {
-                  "//_trigger": "Shadow pulsing/GOP breathing mitigation.",
-                  "condition": "trigger_shadow_pulsing == true",
+                "cbqpoffs_recovery": {
+                  "//_trigger": "Raise cbqpoffs back when transparency boost is needed.",
+                  "condition": "needs_transparency_boost == true",
+                  "target_key": ["cbqpoffs"],
                   "priority": "high",
                   "operation": ["add"],
                   "step": [1],
-                  "reason": "Moves deblock from {current_val} toward {suggested_absolute}; helps normalize bit distribution between keyframes to stabilize fluctuating black levels and smooth out 'breathing' artifacts."
+                  "reason": "Increases cbqpoffs by 1 from {current_val} to {suggested_absolute} during transparency recovery to ease the blue-difference chroma offset."
+                },
+                "psy-rd": {
+                  "//_trigger": "Ink-line/edge adjustment trigger for 720p bitrates greater than 8.5 Mb/s; lightly tempers psy-rd to protect ink lines.",
+                  "condition": "trigger_ink_line_ghosting == true and needs_transparency_boost == false",
+                  "target_key": ["psy-rd"],
+                  "priority": "standard",
+                  "operation": ["subtract"],
+                  "step": [0.15],
+                  "reason": "Decreases psy-rd by 0.15 from {current_val} to {suggested_absolute} to gently temper psychovisual weighting around sharp ink lines while preserving edge detail."
+                },
+                "psy_rd_recovery": {
+                  "//_trigger": "Restore psy-rd when transparency boost is needed.",
+                  "condition": "needs_transparency_boost == true",
+                  "target_key": ["psy-rd"],
+                  "priority": "high",
+                  "operation": ["add"],
+                  "step": [0.15],
+                  "reason": "Increases psy-rd by 0.15 from {current_val} to {suggested_absolute} during transparency recovery to restore psychovisual detail weighting."
+                },
+                "deblock": {
+                  "//_trigger": "Shadow pulsing/GOP breathing mitigation triggered.",
+                  "condition": "trigger_shadow_pulsing == true and needs_transparency_boost == false",
+                  "target_key": ["deblock"],
+                  "priority": "high",
+                  "operation": ["add"],
+                  "step": [1],
+                  "reason": "Increases deblock by 1 from {current_val} to {suggested_absolute} to strengthen loop-filter smoothing across block boundaries in fluctuating dark frames."
+                },
+                "deblock_recovery": {
+                  "//_trigger": "Lower deblock back when transparency boost is needed.",
+                  "condition": "needs_transparency_boost == true",
+                  "target_key": ["deblock"],
+                  "priority": "high",
+                  "operation": ["subtract"],
+                  "step": [1],
+                  "reason": "Decreases deblock by 1 from {current_val} to {suggested_absolute} during transparency recovery to reduce loop-filter smoothing and retain fine detail."
                 },
                 "qg-size": {
-                  "//_trigger": "Chromatic stain/leakage prevention for transparency drift > 4.0.",
+                  "//_trigger": "Fine quantization grid trigger for transparency drift greater than 4.0.",
                   "condition": "trigger_stain_prevention == true",
+                  "target_key": ["qg-size"],
                   "priority": "high",
                   "operation": ["force_set"],
                   "values": [8],
-                  "reason": "Strict enforcement of the {suggested_absolute} grid (transitioning from {current_val}); prevents 'chroma staining' where colors bleed across cel boundaries in murky, high-noise environments."
+                  "reason": "Sets qg-size from {current_val} to {suggested_absolute} (8x8) to allow finer localized quantization groups across 720p cel and gradient regions."
                 },
                 "deblock_alpha": {
-                  "//_trigger": "Outline recovery pass during active ghosting suppression.",
+                  "//_trigger": "Deblock alpha adjustment triggered during ghosting/edge handling.",
                   "condition": "trigger_deblock_alpha_sharpen == true",
+                  "target_key": ["deblock_alpha"],
                   "priority": "standard",
                   "operation": ["subtract"],
                   "step": [1],
-                  "reason": "Sharpens the alpha-channel offset from {current_val} to {suggested_absolute} to maintain razor-sharp character silhouettes, counteracting the slight softening required for ghosting suppression."
+                  "reason": "Decreases deblock alpha by 1 from {current_val} to {suggested_absolute} to reduce loop-filter smoothing along edges and retain sharper outlines."
                 },
                 "deblock_beta": {
-                  "//_trigger": "Beta-channel stabilization pass for gradient integrity.",
+                  "//_trigger": "Deblock beta adjustment triggered for gradient/boundary stability.",
                   "condition": "trigger_deblock_beta_stabilize == true",
+                  "target_key": ["deblock_beta"],
                   "priority": "standard",
                   "operation": ["subtract"],
                   "step": [1],
-                  "reason": "Refines the beta-channel deblocker from {current_val} to {suggested_absolute} to prevent blocky artifacts in dark, painted gradients (like night skies) and stabilizes local saturation levels."
+                  "reason": "Decreases deblock beta by 1 from {current_val} to {suggested_absolute} to reduce loop-filter threshold smoothing across dark background gradients."
                 },
                 "flicker_protocol": {
-                  "//_trigger": "QP delta > 3.5 and pulsing risk (GOP instability) detected.",
+                  "//_trigger": "QP delta greater than 3.5 with flicker/pulsing suppression triggered.",
                   "condition": "trigger_flicker_suppression == true",
                   "priority": "high",
                   "target_key": ["qcomp"],
                   "operation": ["force_set"],
                   "values": [0.8],
-                  "reason": "Temporal flicker detected; tightening qcomp from {current_val} to {suggested_absolute} to enforce a more consistent bit distribution and stop grain 'pulsing' in static backgrounds."
+                  "reason": "Sets qcomp from {current_val} to {suggested_absolute} to raise curve compression so higher-complexity frames receive a larger share of bits relative to simpler frames."
                 },
-                "texture_stability_audit": {
-                  "//_logic_target": "Lock grain structure and prevent temporal shimmering.",
+                "cel_texture_and_grain_balance": {
+                  "//_trigger": "Keep temporal noise filtering light (nr-inter 200) and psychovisual RDOQ strong (psy-rdoq 1.5) to protect vintage cel grain and texture.",
                   "condition": "trigger_grain_overkill == true or trigger_vintage_bloat == true",
-                  "priority": "high",
+                  "priority": "standard",
                   "target_key": ["nr-inter", "psy-rdoq"],
                   "operation": ["force_set", "force_set"],
-                  "values": [400, 1.2],
-                  "reason": "Enforcing parameters (transitioning target to {suggested_absolute} from {current_val}) to 'lock' vintage grain into a stable temporal state, preventing texture crawling in high-entropy sequences."
+                  "values": [200, 1.5],
+                  "reason": "Sets nr-inter to 200 and psy-rdoq to 1.5 (moving from {current_val} to {suggested_absolute}) to apply light temporal noise filtering while keeping strong psychovisual texture retention."
                 },
-                "bitrate_efficiency_audit": {
-                  "//_logic_target": "Reduce volumetric bloat only when quality headroom is available.",
-                  "condition": "trigger_vintage_bloat == true or bit_density_status == 'OVERKILL'",
-                  "priority": "standard",
+                "crf_transparency_recovery": {
+                  "//_trigger": "Lower CRF when transparency boost is triggered to reduce QP.",
+                  "condition": "needs_transparency_boost == true",
                   "target_key": ["crf"],
-                  "operation": ["add"],
+                  "priority": "high",
+                  "operation": ["subtract"],
                   "step": [0.5],
-                  "reason": "Bit-density exceeds archival limits; incrementally increasing CRF from {current_val} to {suggested_absolute} to re-normalize signal volume safely."
+                  "reason": "Decreases CRF by 0.5 from {current_val} to {suggested_absolute} to allocate more bits and pull frame QPs down toward the target range."
                 }
               }
             },
-            "CGI_HYBRID": {
-              "//_logic_target": "Protect 3D geometry edges and stabilize volumetric lighting/bloom gradients.",
+            "DVD_ANIME_480": {
+              "//_logic_target": "Dynamically adjust 480p x265 encoding parameters for DVD/MPEG-2 anime sources to maximize edge detail, gradient/chroma fidelity, and visual transparency over file size.",
               "adjustments": {
-                "deblock_alpha": {
-                  "//_trigger": "Edge shimmer detection at > 9.0 Mb/s (720p).",
-                  "condition": "trigger_edge_shimmer == true or trigger_deblock_alpha_smooth == true",
-                  "priority": "standard",
-                  "operation": ["add"],
-                  "step": [1],
-                  "reason": "Increases the deblocking alpha from {current_val} to {suggested_absolute} to dampen high-frequency micro-vibrations along sharp geometry outlines; stabilizes the 'line crawling' often seen in high-bitrate 3D renders."
-                },
-                "deblock_beta": {
-                  "//_trigger": "Lighting drift > 3.0 (Diffusion recovery audit).",
-                  "condition": "trigger_lighting_fix == true or trigger_deblock_beta_sharpen == true",
-                  "priority": "standard",
-                  "operation": ["subtract"],
-                  "step": [1],
-                  "reason": "Sharpens the deblocking beta from {current_val} to {suggested_absolute} to restore definition to simulated textures (fabric/pores) caught in volumetric light-glow zones; prevents muddying of local gradients."
-                },
-                "ipratio": {
-                  "//_trigger": "P-frame priority recovery for temporal drift > 5.0.",
-                  "condition": "trigger_p_frame_priority == true",
-                  "priority": "standard",
-                  "operation": ["subtract"],
-                  "step": [0.1],
-                  "reason": "Reinforces the temporal foundation of the GOP by transitioning from {current_val} to {suggested_absolute}; by reducing the I-to-P quantizer gap, we prevent cumulative macroblocking errors during complex 3D camera pans."
-                },
-                "aq-strength": {
-                  "//_trigger": "Bloom anchoring (drift < 1.0) or Specular instability (BPPF < 0.18).",
-                  "condition": "trigger_bloom_anchoring == true or trigger_specular_stability == true",
-                  "priority": "standard",
-                  "operation": ["add"],
-                  "step": [0.1],
-                  "reason": "Increases AQ strength from the {current_val} baseline to {suggested_absolute} to lock volumetric lighting and specular glints; prevents highlight shimmering and luminance bleed in highly dynamic lighting environments."
-                },
                 "psy-rd": {
-                  "//_trigger": "Edge shimmer detection (vibration) or Over-textured audit (BPPF > 0.25).",
-                  "condition": "trigger_edge_shimmer == true or trigger_over_textured == true",
+                  "//_trigger": "Ringing or noise amplification triggered on noisy 480p DVD frames.",
+                  "condition": "trigger_ringing_reduction == true and needs_transparency_boost == false",
+                  "target_key": ["psy-rd"],
                   "priority": "standard",
                   "operation": ["subtract"],
                   "step": [0.2],
-                  "reason": "Reduces temporal noise by lowering the {current_val} baseline to {suggested_absolute}; stabilizes sharp geometry edges and prevents the encoder from wasting bits on unnecessary micro-detail that causes digital bloat."
+                  "reason": "Decreases psy-rd by 0.2 from {current_val} to {suggested_absolute} to gently temper psychovisual detail boosting on harsh DVD ringing while preserving edge clarity."
+                },
+                "psy_rd_recovery": {
+                  "//_trigger": "Restore psy-rd when transparency boost is needed.",
+                  "condition": "needs_transparency_boost == true",
+                  "target_key": ["psy-rd"],
+                  "priority": "high",
+                  "operation": ["add"],
+                  "step": [0.2],
+                  "reason": "Increases psy-rd by 0.2 from {current_val} to {suggested_absolute} during transparency recovery to restore psychovisual detail weighting."
+                },
+                "deblock_alpha": {
+                  "//_trigger": "Edge smoothing or line-detail adjustment on 480p DVD outlines.",
+                  "condition": "trigger_line_sharpen == true and needs_transparency_boost == false",
+                  "target_key": ["deblock_alpha"],
+                  "priority": "standard",
+                  "operation": ["subtract"],
+                  "step": [1],
+                  "reason": "Decreases deblock alpha by 1 from {current_val} to {suggested_absolute} to reduce loop-filter smoothing along edges and retain sharper outlines."
+                },
+                "deblock_alpha_recovery": {
+                  "//_trigger": "Raise deblock alpha back when transparency boost is needed.",
+                  "condition": "needs_transparency_boost == true",
+                  "target_key": ["deblock_alpha"],
+                  "priority": "high",
+                  "operation": ["add"],
+                  "step": [1],
+                  "reason": "Increases deblock alpha by 1 from {current_val} to {suggested_absolute} during transparency recovery to restore loop-filter smoothing."
+                },
+                "deblock_beta": {
+                  "//_trigger": "Gradient stability adjustment for blocking or banding.",
+                  "condition": "trigger_gradient_stabilize == true and needs_transparency_boost == false",
+                  "target_key": ["deblock_beta"],
+                  "priority": "standard",
+                  "operation": ["add"],
+                  "step": [1],
+                  "reason": "Increases deblock beta by 1 from {current_val} to {suggested_absolute} to raise loop-filter threshold smoothing across block boundaries in gradients."
+                },
+                "deblock_beta_recovery": {
+                  "//_trigger": "Lower deblock beta back when transparency boost is needed.",
+                  "condition": "needs_transparency_boost == true",
+                  "target_key": ["deblock_beta"],
+                  "priority": "high",
+                  "operation": ["subtract"],
+                  "step": [1],
+                  "reason": "Decreases deblock beta by 1 from {current_val} to {suggested_absolute} during transparency recovery to reduce loop-filter smoothing across gradients."
+                },
+                "bframes": {
+                  "//_trigger": "High temporal redundancy in static or dialogue scenes.",
+                  "condition": "trigger_static_optimization == true",
+                  "target_key": ["bframes"],
+                  "priority": "standard",
+                  "operation": ["add"],
+                  "step": [2],
+                  "reason": "Increases bframes by 2 from {current_val} to {suggested_absolute} to allow more consecutive B-frames in low-motion or static sequences."
+                },
+                "cbqpoffs": {
+                  "//_trigger": "Chroma starvation or color drift in dark or low-bitrate scenes.",
+                  "condition": "trigger_chroma_starvation == true",
+                  "target_key": ["cbqpoffs"],
+                  "priority": "standard",
+                  "operation": ["subtract"],
+                  "step": [1],
+                  "reason": "Decreases cbqpoffs by 1 from {current_val} to {suggested_absolute} to assign lower QPs (more bits) to blue-difference chroma when chroma starvation is triggered."
+                },
+                "crqpoffs": {
+                  "//_trigger": "Chroma starvation or color drift in warm or skin-tone scenes.",
+                  "condition": "trigger_chroma_starvation == true",
+                  "target_key": ["crqpoffs"],
+                  "priority": "standard",
+                  "operation": ["subtract"],
+                  "step": [1],
+                  "reason": "Decreases crqpoffs by 1 from {current_val} to {suggested_absolute} to assign lower QPs (more bits) to red-difference chroma for better preservation of reds and skin tones."
+                },
+                "crf_transparency_recovery": {
+                  "//_trigger": "Lower CRF when transparency boost is triggered to reduce QP.",
+                  "condition": "needs_transparency_boost == true",
+                  "target_key": ["crf"],
+                  "priority": "high",
+                  "operation": ["subtract"],
+                  "step": [0.5],
+                  "reason": "Decreases CRF by 0.5 from {current_val} to {suggested_absolute} to allocate more bits and pull frame QPs down toward the target range."
+                },
+                "dvd_lookahead_refinement": {
+                  "//_trigger": "Widens rc-lookahead (+20) on 480p DVD anime without raising CRF, boosting nr-inter, cutting psy-rdoq, or flattening qcomp.",
+                  "condition": "(trigger_digital_bloat == true or bit_density_status == 'OVERKILL') and needs_transparency_boost == false",
+                  "priority": "standard",
+                  "target_key": ["rc-lookahead"],
+                  "operation": ["add"],
+                  "step": [20],
+                  "values": [0],
+                  "reason": "Increases rc-lookahead by 20 from {current_val} to {suggested_absolute} to give rate control a wider lookahead window for bit allocation while preserving texture and curve fidelity."
+                }
+              }
+            },
+            "CGI_HYBRID_720": {
+              "//_logic_target": "Dynamically adjust 720p x265 encoding parameters for CGI and 3D/2D hybrid animation to maximize edge detail, lighting/gradient fidelity, and visual transparency over file size.",
+              "adjustments": {
+                "deblock_alpha": {
+                  "//_trigger": "Edge shimmer or alpha smoothing triggered at 720p bitrates greater than 9.0 Mb/s.",
+                  "condition": "(trigger_edge_shimmer == true or trigger_deblock_alpha_smooth == true) and needs_transparency_boost == false",
+                  "target_key": ["deblock_alpha"],
+                  "priority": "standard",
+                  "operation": ["add"],
+                  "step": [1],
+                  "reason": "Increases deblock alpha by 1 from {current_val} to {suggested_absolute} to strengthen loop-filter smoothing along edges and reduce high-frequency edge shimmer."
+                },
+                "deblock_alpha_recovery": {
+                  "//_trigger": "Lower deblock alpha back when transparency boost is needed.",
+                  "condition": "needs_transparency_boost == true",
+                  "target_key": ["deblock_alpha"],
+                  "priority": "high",
+                  "operation": ["subtract"],
+                  "step": [1],
+                  "reason": "Decreases deblock alpha by 1 from {current_val} to {suggested_absolute} during transparency recovery to reduce loop-filter smoothing along edges."
+                },
+                "deblock_beta": {
+                  "//_trigger": "Lighting drift greater than 3.0 or beta sharpening triggered.",
+                  "condition": "(trigger_lighting_fix == true or trigger_deblock_beta_sharpen == true) and needs_transparency_boost == false",
+                  "target_key": ["deblock_beta"],
+                  "priority": "standard",
+                  "operation": ["subtract"],
+                  "step": [1],
+                  "reason": "Decreases deblock beta by 1 from {current_val} to {suggested_absolute} to reduce loop-filter threshold smoothing and retain finer gradient/texture detail."
+                },
+                "deblock_beta_recovery": {
+                  "//_trigger": "Raise deblock beta back when transparency boost is needed.",
+                  "condition": "needs_transparency_boost == true",
+                  "target_key": ["deblock_beta"],
+                  "priority": "high",
+                  "operation": ["add"],
+                  "step": [1],
+                  "reason": "Increases deblock beta by 1 from {current_val} to {suggested_absolute} during transparency recovery to restore loop-filter threshold smoothing."
+                },
+                "ipratio": {
+                  "//_trigger": "P-frame priority recovery triggered for temporal drift greater than 5.0.",
+                  "condition": "trigger_p_frame_priority == true",
+                  "target_key": ["ipratio"],
+                  "priority": "standard",
+                  "operation": ["subtract"],
+                  "step": [0.1],
+                  "reason": "Decreases ipratio by 0.1 from {current_val} to {suggested_absolute} to lower the I-to-P frame quantizer factor so P-frames get relatively lower QPs (more bits)."
+                },
+                "aq-strength": {
+                  "//_trigger": "Bloom anchoring (drift less than 1.0) or specular stability (BPPF less than 0.18) triggered.",
+                  "condition": "(trigger_bloom_anchoring == true or trigger_specular_stability == true) and needs_transparency_boost == false",
+                  "target_key": ["aq-strength"],
+                  "priority": "standard",
+                  "operation": ["add"],
+                  "step": [0.1],
+                  "reason": "Increases aq-strength by 0.1 from {current_val} to {suggested_absolute} to allocate more bits toward low-variance and gradient regions."
+                },
+                "aq_strength_recovery": {
+                  "//_trigger": "Lower AQ strength back when transparency boost is needed.",
+                  "condition": "needs_transparency_boost == true",
+                  "target_key": ["aq-strength"],
+                  "priority": "high",
+                  "operation": ["subtract"],
+                  "step": [0.1],
+                  "reason": "Decreases aq-strength by 0.1 from {current_val} to {suggested_absolute} during transparency recovery to rebalance adaptive quantization."
+                },
+                "psy-rd": {
+                  "//_trigger": "Edge shimmer or over-textured audit (BPPF greater than 0.25) triggered.",
+                  "condition": "(trigger_edge_shimmer == true or trigger_over_textured == true) and needs_transparency_boost == false",
+                  "target_key": ["psy-rd"],
+                  "priority": "standard",
+                  "operation": ["subtract"],
+                  "step": [0.2],
+                  "reason": "Decreases psy-rd by 0.2 from {current_val} to {suggested_absolute} to lower psychovisual energy weighting on fine details and limit bit spending on high-frequency textures."
+                },
+                "psy_rd_recovery": {
+                  "//_trigger": "Restore psy-rd when transparency boost is needed.",
+                  "condition": "needs_transparency_boost == true",
+                  "target_key": ["psy-rd"],
+                  "priority": "high",
+                  "operation": ["add"],
+                  "step": [0.2],
+                  "reason": "Increases psy-rd by 0.2 from {current_val} to {suggested_absolute} during transparency recovery to restore psychovisual detail weighting."
                 },
                 "qg-size": {
-                  "//_trigger": "CGI mesh/volumetric bloat detection (Spatial-reallocation).",
+                  "//_trigger": "High CGI detail/complexity trigger; uses finer 16x16 quantization groups instead of coarse 64x64 blocks.",
                   "condition": "trigger_cgi_bloat == true",
+                  "target_key": ["qg-size"],
                   "priority": "high",
                   "operation": ["force_set"],
-                  "values": [64],
-                  "reason": "Forces the quantization group from {current_val} to {suggested_absolute}; provides maximum spatial stability for large areas of smooth light-transport (like skies/fog) to stop 'pulsing' artifacts."
+                  "values": [16],
+                  "reason": "Sets qg-size from {current_val} to {suggested_absolute} (16x16) to preserve finer localized quantization groups across 720p CGI detail and lighting transitions."
                 },
-                "efficiency_audit": {
-                  "//_trigger": "BPPF > 0.25 (Over-textured) or Shrink < 3.0 at > 7.5 Mb/s (CGI bloat).",
-                  "condition": "trigger_over_textured == true or trigger_cgi_bloat == true",
-                  "priority": "critical",
-                  "target_key": ["crf", "qcomp", "preset", "aq-strength"],
-                  "operation": ["add", "force_set", "force_set", "add"],
-                  "step": [0.5, 0, 0, 0.1],
-                  "values": [0, 0.6, "slower", 0],
+                "crf_transparency_recovery": {
+                  "//_trigger": "Lower CRF when transparency boost is triggered to reduce QP.",
+                  "condition": "needs_transparency_boost == true",
+                  "target_key": ["crf"],
+                  "priority": "high",
+                  "operation": ["subtract"],
+                  "step": [0.5],
+                  "reason": "Decreases CRF by 0.5 from {current_val} to {suggested_absolute} to allocate more bits and pull frame QPs down toward the target range."
+                },
+                "cgi_detail_and_aq_refinement": {
+                  "//_trigger": "Deeper motion/mode search and stronger AQ on high-detail 720p CGI/hybrid scenes without raising CRF or flattening qcomp.",
+                  "condition": "(trigger_over_textured == true or trigger_cgi_bloat == true) and needs_transparency_boost == false",
+                  "priority": "standard",
+                  "target_key": ["preset", "aq-strength"],
+                  "operation": ["force_set", "add"],
+                  "step": [0, 0.1],
+                  "values": ["slower", 0],
                   "reasons": [
-                    "CGI volumetric bloat / over-texturing detected. Relaxing CRF by +0.5 to {suggested_absolute} to curb bitrate waste on dense frames.",
-                    "Stabilizing ratecontrol curve with qcomp set to {suggested_absolute} for complex volumetric gradients.",
-                    "Safely scaling preset to {suggested_absolute} to provide compute time for the 64-size QG grid while keeping render performance manageable.",
-                    "Boosting AQ-strength by +0.1 to {suggested_absolute} to manage high-frequency edge textures and flat gradient banding."
+                    "Sets preset from {current_val} to {suggested_absolute} for deeper motion and mode search to preserve CGI detail at slower encoding speed.",
+                    "Increases aq-strength by 0.1 from {current_val} to {suggested_absolute} to allocate more bits toward low-variance and gradient areas."
+                  ]
+                }
+              }
+            },
+            "ANIME_WEB_720": {
+              "//_logic_target": "Dynamically adjust 720p x265 encoding parameters for WEB-DL/WEB-Rip anime sources to maximize line/gradient/chroma fidelity and visual transparency over file size.",
+              "adjustments": {
+                "psy-rd": {
+                  "//_trigger": "Ringing/drift mitigation for high transparency drift at 720p 10-bit; lightly tempers psy-rd to protect line detail.",
+                  "condition": "trigger_ringing_reduction == true and needs_transparency_boost == false",
+                  "target_key": ["psy-rd"],
+                  "priority": "standard",
+                  "operation": ["subtract"],
+                  "step": [0.15],
+                  "reason": "Decreases psy-rd by 0.15 from {current_val} to {suggested_absolute} to gently temper psychovisual detail boosting on harsh web ringing while preserving linework."
+                },
+                "psy_rd_recovery": {
+                  "//_trigger": "Restore psy-rd when transparency boost is needed.",
+                  "condition": "needs_transparency_boost == true",
+                  "target_key": ["psy-rd"],
+                  "priority": "high",
+                  "operation": ["add"],
+                  "step": [0.15],
+                  "reason": "Increases psy-rd by 0.15 from {current_val} to {suggested_absolute} during transparency recovery to restore psychovisual detail weighting."
+                },
+                "aq-strength": {
+                  "//_trigger": "Gradient stabilization triggered at lower bitrates.",
+                  "condition": "trigger_gradient_stabilize == true and needs_transparency_boost == false",
+                  "target_key": ["aq-strength"],
+                  "priority": "standard",
+                  "operation": ["add"],
+                  "step": [0.1],
+                  "reason": "Increases aq-strength by 0.1 from {current_val} to {suggested_absolute} to allocate more bits toward low-variance and dark gradient regions."
+                },
+                "aq_strength_recovery": {
+                  "//_trigger": "Lower aq-strength back when transparency boost is needed.",
+                  "condition": "needs_transparency_boost == true",
+                  "target_key": ["aq-strength"],
+                  "priority": "high",
+                  "operation": ["subtract"],
+                  "step": [0.1],
+                  "reason": "Decreases aq-strength by 0.1 from {current_val} to {suggested_absolute} during transparency recovery to rebalance adaptive quantization."
+                },
+                "deblock_alpha": {
+                  "//_trigger": "Line-sharpening trigger for drift greater than 5.5 with high-frequency loss.",
+                  "condition": "trigger_line_sharpen == true and needs_transparency_boost == false",
+                  "target_key": ["deblock_alpha"],
+                  "priority": "standard",
+                  "operation": ["subtract"],
+                  "step": [1],
+                  "reason": "Decreases deblock alpha by 1 from {current_val} to {suggested_absolute} to reduce loop-filter smoothing along edges and retain sharper linework."
+                },
+                "deblock_alpha_recovery": {
+                  "//_trigger": "Raise deblock alpha back when transparency boost is needed.",
+                  "condition": "needs_transparency_boost == true",
+                  "target_key": ["deblock_alpha"],
+                  "priority": "high",
+                  "operation": ["add"],
+                  "step": [1],
+                  "reason": "Increases deblock alpha by 1 from {current_val} to {suggested_absolute} during transparency recovery to restore loop-filter smoothing."
+                },
+                "cbqpoffs": {
+                  "//_trigger": "Chroma starvation triggered for drift greater than 4.0 at bitrate less than 4.5 Mb/s.",
+                  "condition": "trigger_chroma_starvation == true",
+                  "target_key": ["cbqpoffs"],
+                  "priority": "standard",
+                  "operation": ["subtract"],
+                  "step": [1],
+                  "reason": "Decreases cbqpoffs by 1 from {current_val} to {suggested_absolute} to assign lower QPs (more bits) to blue-difference chroma when chroma starvation is triggered."
+                },
+                "crqpoffs": {
+                  "//_trigger": "Chroma starvation triggered for drift greater than 4.0 at bitrate less than 4.5 Mb/s.",
+                  "condition": "trigger_chroma_starvation == true",
+                  "target_key": ["crqpoffs"],
+                  "priority": "standard",
+                  "operation": ["subtract"],
+                  "step": [1],
+                  "reason": "Decreases crqpoffs by 1 from {current_val} to {suggested_absolute} to assign lower QPs (more bits) to red-difference chroma for better preservation of reds and skin tones."
+                },
+                "crf_transparency_recovery": {
+                  "//_trigger": "Lower CRF when transparency boost is triggered to reduce QP.",
+                  "condition": "needs_transparency_boost == true",
+                  "target_key": ["crf"],
+                  "priority": "high",
+                  "operation": ["subtract"],
+                  "step": [0.5],
+                  "reason": "Decreases CRF by 0.5 from {current_val} to {suggested_absolute} to allocate more bits and pull frame QPs down toward the target range."
+                },
+                "web_sdr_lookahead_refinement": {
+                  "//_trigger": "Deeper motion/mode search and wider lookahead window on 720p WEB-SDR anime without raising CRF or flattening qcomp.",
+                  "condition": "trigger_digital_bloat == true and needs_transparency_boost == false",
+                  "priority": "standard",
+                  "target_key": ["preset", "rc-lookahead"],
+                  "operation": ["force_set", "add"],
+                  "step": [0, 20],
+                  "values": ["slower", 0],
+                  "reasons": [
+                    "Sets preset from {current_val} to {suggested_absolute} for deeper motion and mode analysis to improve detail retention.",
+                    "Increases rc-lookahead by 20 from {current_val} to {suggested_absolute} to give rate control a wider lookahead window for bit allocation."
                   ]
                 }
               }
@@ -532,198 +962,210 @@
         "matrix": "bt2020nc"
       },
       "sub_types": {
-        "MODERN_DIGITAL_HDR": {
-          "//_profile_target": "HDR10/DV to 10-bit SDR Archival; clean digital cinematography with high-fidelity gradients.",
+        "MODERN_DIGITAL_HDR_720": {
+          "//_profile_target": "720p HDR10/Dolby Vision to 10-bit SDR archival; clean digital cinematography with high-fidelity gradients.",
+          "standard": {
+            "//_resolution": "Standardized 720p archival target (1280x720) to preserve clean gradients, color fidelity, and detail while keeping file sizes manageable.",
+            "resolution": "1280:720"
+          },
           "vitals": {
             "qcomp": {
               "value": 0.65,
-              "reason": "Modified from 0.60 to 0.65 to provide additional bit-allocation for tonemapped specular highlights; ensures that the 'glow' of modern digital HDR doesn't suffer from macroblocking during conversion."
+              "reason": "Sets curve compression to 0.65 (slightly above the 0.60 default) to allocate more bits to complex, high-detail frames and tonemapped specular highlights rather than over-flattening bit allocation across scenes."
             },
             "aq-mode": {
               "value": 3,
-              "reason": "Invokes Dark-Bias Adaptive Quantization; essential for preventing banding in smooth digital gradients and shadows that have been re-mapped from the high-nits HDR container into the 100-nits SDR range."
+              "reason": "Uses auto-variance with bias to dark frames (aq-mode 3), shifting bits toward dark regions and smooth shadow gradients where banding is most visible after tonemapping HDR down to SDR."
             },
             "aq-strength": {
               "value": 0.8,
-              "reason": "Modulates AQ intensity; provides enough luma-protection for deep shadows without 'over-sharpening' the clean digital noise floor, maintaining a studio-master look."
+              "reason": "Moderates adaptive quantization strength to 0.8 (below the 1.0 default) so shadow and gradient protection is applied without over-allocating bits away from crisp digital detail or exaggerating fine noise."
             },
             "rc-lookahead": {
               "value": 60,
-              "reason": "Establishes a 2.5-second temporal buffer (at 24fps); allows the rate-control engine to analyze upcoming scene complexity and distribute bits with long-term foresight."
+              "reason": "Buffers 60 frames ahead (2.5 seconds at 24 fps) so rate control can anticipate complexity shifts, fades, and bright highlight transitions before committing frame quantizers."
             },
             "qg-size": {
               "value": 16,
-              "reason": "Standard industrial quantization grid; provides a stable foundation for HDR gradients while allowing the telemetry engine to force-tighten to 8 if high-frequency sensor noise is detected."
+              "reason": "Sets the quantization group size to 16x16 to balance localized bit adaptation on smooth gradients with encoding speed, while allowing smaller-block refinement when detailed textures or noise are present."
             },
             "psy-rd": {
               "value": 2.0,
-              "reason": "Establishes a crisp detail-retention baseline; preserves the 'bite' of digitally captured textures (fabric, hair, pores) while acting as the anchor point before trigger_psy_boost protocols."
+              "reason": "Sets psychovisual rate-distortion optimization to 2.0 (default) to favor perceptual detail and edge sharpness (such as fabric, hair, and fine textures) over strict distortion minimization."
             },
             "psy-rdoq": {
               "value": 1.0,
-              "reason": "Anchors quantization precision; prevents 'texture shimmering' in clean digital backgrounds, ensuring that the precision of the original 12-bit/16-bit source is respected during the 10-bit re-encode."
+              "reason": "Enables psychovisual RDOQ at 1.0 to retain perceptual texture energy and reduce smoothing in clean digital shots during 10-bit quantization."
             },
             "deblock": {
               "value": [-2, -2],
-              "reason": "Industrial sharpening bias; moved to -2 to ensure that the clean edge-definitions of modern digital lenses are preserved without incurring 'smudging' from the internal deblocker."
+              "reason": "Sets luma and chroma loop-filter offsets to -2:-2 to reduce smoothing across fine digital edges and textures while keeping mild blocking in check."
             },
             "me": {
               "value": "star",
-              "reason": "Employs Star-Search for precise motion-vector tracking; necessary for managing the complex parallax and volumetric camera pans common in high-budget modern digital cinematography."
+              "reason": "Selects the star motion-estimation search method for thorough motion-vector accuracy across camera pans, parallax, and lighting transitions."
             },
             "merange": {
               "value": 57,
-              "reason": "Extended search radius for motion estimation; prevents prediction failure during high-velocity action sequences or rapid lighting-shift events."
+              "reason": "Sets the motion search range to 57 (the x265 default) to track larger displacements in fast motion or camera movement without excessive encoding overhead."
             },
             "sao": {
               "value": 0,
-              "reason": "Hard-disabled to maintain archival transparency; prevents Sample Adaptive Offset from 'plasticizing' skin textures or smoothing over the natural sensor-noise floor."
+              "reason": "Disables Sample Adaptive Offset (sao=0) to avoid the smoothing or plastic look that SAO can introduce to fine grain, skin texture, and subtle gradients."
             },
             "cbqpoffs": {
               "value": -2,
-              "reason": "Deep-precision chroma protection for blue-spectrum gradients; essential for preserving wide-gamut saturation during the conversion from Rec.2020 to the BT.709 container."
+              "reason": "Applies a -2 quantization parameter offset to Cb (blue-difference chroma) to lower chroma QPs and protect saturated blue and cyan tones during wide-gamut to SDR conversion."
             },
             "crqpoffs": {
               "value": -2,
-              "reason": "Deep-precision chroma protection for red-spectrum saturation; prevents desaturation of skin tones and warm-toned lighting during the HDR-to-SDR mastering pass."
+              "reason": "Applies a -2 quantization parameter offset to Cr (red-difference chroma) to lower chroma QPs and help preserve warm highlights, reds, and skin tones."
             },
             "bframes": {
               "value": 8,
-              "reason": "Extended temporal buffer; leverages the clean motion-vectors of digital sensors to maximize archival compression efficiency without compromising frame-type stability."
+              "reason": "Allows up to 8 consecutive B-frames so the encoder can reuse temporal references across static or smoothly moving regions and improve compression efficiency."
             },
             "weightb": {
               "value": 1,
-              "reason": "Enables weighted B-frame prediction; vital for smooth reproduction of HDR-sourced lens flares, volumetric bloom, and high-dynamic-range transitions."
+              "reason": "Enables weighted prediction for B-frames (weightb=1) to improve motion compensation during fades, dissolves, and exposure or highlight shifts."
             }
           }
         },
-        "DV_VINTAGE_FILM_HDR": {
-          "//_profile_target": "HDR10/DV to 10-bit SDR Archival; scanned 35mm/70mm film with heavy grain density.",
+        "DV_VINTAGE_FILM_HDR_720": {
+          "//_profile_target": "720p HDR10/Dolby Vision to 10-bit SDR archival; scanned 35mm/70mm film with heavy grain density.",
+          "standard": {
+            "//_resolution": "Standardized 720p archival target (1280x720) to retain film grain and texture detail without letting grain inflate file size excessively.",
+            "resolution": "1280:720"
+          },
           "vitals": {
             "qcomp": {
               "value": 0.75,
-              "reason": "Aggressive quantizer curve; increased to 0.75 to allow maximum bit-allocation flexibility for grain-heavy sequences, preventing the encoder from starving complex textures during high-motion pans."
+              "reason": "Sets curve compression to 0.75 (above the 0.60 default) so high-complexity, grain-dense frames receive more bits relative to simpler frames during rate control."
             },
             "aq-mode": {
               "value": 1,
-              "reason": "Standard Adaptive Quantization; Mode 1 is the industrial baseline for high-frequency distribution, as it preserves the uniform structure of organic film grain without the biasing of Mode 2 or 3."
+              "reason": "Selects variance-based Adaptive Quantization (aq-mode 1) as a balanced baseline across textured and grainy regions without dark-frame or edge biasing."
             },
             "aq-strength": {
               "value": 1.1,
-              "reason": "Boosted to 1.1 to reinforce the grain structure; ensures that fine film-stock textures are not lost during the HDR-to-SDR tonemapping process where contrast ratios are compressed."
+              "reason": "Sets adaptive quantization strength to 1.1 (slightly above the 1.0 default) to distribute extra bits toward textured and lower-variance areas where fine film grain can otherwise be lost."
             },
             "rc-lookahead": {
               "value": 60,
-              "reason": "Establishes a 60-frame foresight window; critical for vintage film to differentiate between random photochemical grain noise and genuine object motion across the temporal plane."
+              "reason": "Buffers 60 frames ahead (2.5 seconds at 24 fps) to give rate control a broader view of scene complexity changes, fades, and high-grain sections."
             },
             "qg-size": {
               "value": 8,
-              "reason": "Enforces ultra-fine 8x8 quantization groups; essential for handling high-frequency grain data without 'blocking' or temporal smearing, serving as the baseline for trigger_qg_retention."
+              "reason": "Sets the quantization group size to 8x8 for finer localized QP adaptation across dense 720p film grain at the cost of higher encoding overhead."
             },
             "psy-rd": {
               "value": 2.5,
-              "reason": "Aggressive detail retention; maintains maximum grain sharpness and prevents 'smearing' during the tonemapping pass; monitored by the grain_sharpen_protocol."
+              "reason": "Raises psychovisual rate-distortion optimization to 2.5 (above the 2.0 default) to favor perceptual texture and edge detail over strict distortion metrics."
             },
             "psy-rdoq": {
               "value": 1.5,
-              "reason": "High RDOQ bias; 'nails' the grain structure to the frame registry to prevent 'temporal shimmering' or swimming artifacts in static grainy backgrounds."
+              "reason": "Increases psychovisual RDOQ to 1.5 (above the 1.0 default) to retain high-frequency texture energy and reduce smoothing in grainy frames."
             },
             "deblock": {
               "value": [-3, -3],
-              "reason": "Industrial sharpening bias; prevents the internal deblocker from smoothing over film-stock detail; baseline for anti_smudge logic if bitrate-to-grain-tax ratio shifts."
+              "reason": "Sets luma and chroma loop-filter offsets to -3:-3 to reduce loop-filter smoothing over fine film grain and edges while leaving some blocking control in place."
             },
             "me": {
               "value": "star",
-              "reason": "Utilizes Star-Search to accurately track motion through dense grain layers; prevents the encoder from misidentifying grain as motion-vectors, reducing prediction errors."
+              "reason": "Uses the star motion-estimation search method for thorough motion search across complex camera pans and textured film frames."
             },
             "merange": {
               "value": 57,
-              "reason": "Extended search radius; handles the erratic frame-jitter and gate-weave inherent in vintage 35mm scans while tracking complex object motion."
+              "reason": "Sets the motion search range to 57 (the x265 default) to cover larger motion displacements at 720p without excessive search cost."
             },
             "sao": {
               "value": 0,
-              "reason": "Hard-disabled to protect organic grain; strictly mandatory to prevent Sample Adaptive Offset from smoothing the film-stock texture into an 'oil-painting' look."
+              "reason": "Disables Sample Adaptive Offset (sao=0) to prevent SAO from smoothing out fine film grain and subtle detail."
             },
             "cbqpoffs": {
               "value": -3,
-              "reason": "Deep-precision chroma offset (Blue); essential for preserving the complex color-timing of vintage film-stock during the conversion from Rec.2020 to BT.709."
+              "reason": "Applies a -3 quantization parameter offset to Cb (blue-difference chroma) to lower chroma QPs and allocate more bits to blue/cyan color detail."
             },
             "crqpoffs": {
               "value": -3,
-              "reason": "Deep-precision chroma offset (Red); protects skin-tone integrity and red-spectrum grain detail from desaturation during archival re-encoding."
+              "reason": "Applies a -3 quantization parameter offset to Cr (red-difference chroma) to lower chroma QPs and allocate more bits to red/warm color detail."
             },
             "nr-inter": {
               "value": 0,
-              "reason": "Disabled by default for archival fidelity; the grain_tax_management engine will trigger a force-set to 400 if the bitrate exceeds the industrial ceiling for 720p."
+              "reason": "Leaves inter-frame noise reduction disabled (0) by default so no noise filtering is applied unless an external rule enables it for bitrate control."
             },
             "weightb": {
               "value": 1,
-              "reason": "Enables weighted B-frame prediction; stabilizes grain layers during the organic fades and photochemical dissolves common in vintage cinematic content."
+              "reason": "Enables weighted prediction for B-frames (weightb=1) to improve motion compensation during fades, dissolves, and brightness shifts."
             }
           }
         },
-        "DV_STREAM_HYBRID_HDR": {
-          "//_profile_target": "HDR10/DV to 10-bit SDR Archival; sourced from compressed WEB-DL streams.",
+        "DV_STREAM_HYBRID_HDR_720": {
+          "//_profile_target": "720p HDR10/Dolby Vision to 10-bit SDR archival; sourced from compressed WEB-DL streams.",
+          "standard": {
+            "//_resolution": "Standardized 720p archival target (1280x720) to preserve clean gradients, color fidelity, and detail while keeping file sizes manageable.",
+            "resolution": "1280:720"
+          },
           "vitals": {
             "qcomp": {
               "value": 0.65,
-              "reason": "Increased slightly from 0.6 to 0.65 to provide better bit-depth for tonemapped highlights; ensures the 'glow' of converted HDR elements doesn't suffer from blockiness."
+              "reason": "Sets curve compression to 0.65 (above the 0.60 default) so higher-complexity frames receive more bits relative to simpler frames during rate control."
             },
             "aq-mode": {
               "value": 3,
-              "reason": "Utilizes Fine-Variance AQ; essential for stabilizing the shadow-region noise typically introduced by streaming provider bit-starvation during original HDR mastering."
+              "reason": "Uses auto-variance with bias to dark frames (aq-mode 3) to direct more bits toward dark regions and smooth shadow gradients where banding or blockiness is noticeable."
             },
             "aq-strength": {
               "value": 0.6,
-              "reason": "Lowered to 0.6 to prevent the encoder from 'chasing' pre-existing streaming artifacts; ensures a clean re-encode without over-allocating bits to existing macroblock edges."
+              "reason": "Lowers adaptive quantization strength to 0.6 (below the 1.0 default) to limit extra bit allocation to low-variance or noisy streaming regions so bitrate stays balanced."
             },
             "rc-lookahead": {
               "value": 60,
-              "reason": "Establishes a 60-frame foresight window; allows the rate-control engine to smooth out the inconsistent bitrate delivery and temporal noise inherent in previously compressed WEB-DL masters."
+              "reason": "Buffers 60 frames ahead (2.5 seconds at 24 fps) so rate control can anticipate complexity shifts, fades, and highlight transitions before choosing frame quantizers."
             },
             "qg-size": {
               "value": 16,
-              "reason": "Provides local quantization stability; prevents 'shimmering' in tonemapped gradients that were originally mastered in the much wider Rec.2020 color space."
+              "reason": "Sets the quantization group size to 16x16 to balance localized bit adaptation on smooth gradients with encoding speed at 720p."
             },
             "psy-rd": {
               "value": 1.5,
-              "reason": "Conservative detail retention; prevents the encoder from 'inventing' texture from WEB-DL compression noise while keeping the lines of the tonemapped image sharp."
+              "reason": "Sets psychovisual rate-distortion optimization to 1.5 (below the 2.0 default) to temper perceptual detail boosting on compressed WEB-DL sources while keeping edge sharpness."
             },
             "psy-rdoq": {
               "value": 1.0,
-              "reason": "Maintains a baseline for quantization precision; anchors the image during complex HDR-to-SDR light-level transitions to prevent temporal flickering."
+              "reason": "Enables psychovisual RDOQ at 1.0 to retain perceptual texture energy and help stabilize quantization across frames."
             },
             "deblock": {
               "value": [-1, -1],
-              "reason": "Balanced deblocking bias; overrides default smoothing to maintain image bite while providing enough filtration to mask pre-existing ringing from the source."
+              "reason": "Sets luma and chroma loop-filter offsets to -1:-1 to keep mild deblocking active on source block/ringing artifacts while retaining more edge detail than the 0:0 default."
             },
             "me": {
               "value": "star",
-              "reason": "Employs Star-Search to accurately track motion within previously compressed streams, minimizing the propagation of source artifacts into the new archival file."
+              "reason": "Selects the star motion-estimation search method for thorough motion-vector search across camera pans and moving subjects."
             },
             "merange": {
               "value": 57,
-              "reason": "Extended search radius; ensures stable tracking of complex HDR highlights and volumetric effects that have been tonemapped into the SDR container."
+              "reason": "Sets the motion search range to 57 (the x265 default) to cover larger displacements at 720p without excessive search overhead."
             },
             "sao": {
               "value": 0,
-              "reason": "Strictly disabled; prevents Sample Adaptive Offset from further smearing the already-compromised fine detail found in WEB-DL sources."
+              "reason": "Disables Sample Adaptive Offset (sao=0) to avoid extra smoothing over fine details and edges in compressed WEB-DL material."
             },
             "cbqpoffs": {
               "value": -2,
-              "reason": "Aggressive blue-channel chroma precision; critical for recovering color integrity in atmospheric scenes that often suffer from chroma-starvation in streaming encodes."
+              "reason": "Applies a -2 quantization parameter offset to Cb (blue-difference chroma) to lower chroma QPs and allocate more bits to blue/cyan color precision."
             },
             "crqpoffs": {
               "value": -2,
-              "reason": "Aggressive red-channel precision; ensures skin tones and warm-toned HDR highlights remain vibrant and stable after being compressed into the BT.709 space."
+              "reason": "Applies a -2 quantization parameter offset to Cr (red-difference chroma) to lower chroma QPs and allocate more bits to red/warm color precision."
             },
             "nr-inter": {
               "value": 200,
-              "reason": "Light temporal stabilization; functions as an industrial low-pass filter to soften pre-existing streaming shimmer without losing the 'live' feel of the content."
+              "reason": "Sets inter-frame noise reduction strength to 200 to apply light temporal filtering to high-frequency transform coefficients across inter frames."
             },
             "weightb": {
               "value": 1,
-              "reason": "Enables weighted B-frame prediction; vital for smooth transitions in tonemapped light levels and maintaining stability in scenes with varying HDR luminance."
+              "reason": "Enables weighted prediction for B-frames (weightb=1) to improve motion compensation during fades, dissolves, and brightness shifts."
             }
           }
         }
@@ -742,198 +1184,348 @@
         "matrix": "bt709"
       },
       "sub_types": {
-        "ANIME_MODERN_DIGITAL": {
-          "//_profile_target": "Archival 720p 10-bit SDR; full explicit control registry.",
+        "ANIME_MODERN_DIGITAL_720": {
+          "//_profile_target": "Archival 720p 10-bit SDR; clean digital animation with crisp linework and smooth gradients.",
+          "standard": {
+            "//_resolution": "Standardized 720p archival target (1280x720) to preserve crisp linework and color accuracy while maintaining compact archival sizes.",
+            "resolution": "1280:720"
+          },
           "vitals": {
             "qcomp": {
               "value": 0.6,
-              "reason": "Establishes a standard archival compression curve; balances bit allocation between complex motion and static frames, optimized specifically for the flat color planes common in modern digital animation."
+              "reason": "Sets curve compression to 0.6 (the x265 default) to balance bit allocation between higher-complexity motion frames and simpler or flatter animation frames."
             },
             "aq-mode": {
               "value": 4,
-              "reason": "Utilizes v4.1+ Edge-Aware Quantization; prioritizes the mathematical integrity of line-art and ink-work while intelligently distributing bits to prevent banding in backgrounds and glowing special effects."
+              "reason": "Selects auto-variance with bias to dark frames and edge regions (aq-mode 4), helping preserve edge contrast and linework while distributing bits to dark and gradient areas."
             },
             "aq-strength": {
               "value": 0.8,
-              "reason": "Modulates the intensity of edge-aware logic; provides a surgical balance that protects line clarity without causing bit-starvation or instability in smooth digital gradients like skin tones or clear skies."
+              "reason": "Sets adaptive quantization strength to 0.8 (below the 1.0 default) to apply edge and dark-region protection without over-allocating bits away from flat cel areas or high-action scenes."
             },
             "rc-lookahead": {
               "value": 60,
-              "reason": "Establishes a 60-frame foresight window; allows the encoder to predict sudden line-weight changes and digital lighting effects, preventing 'bit-surges' and maintaining uniform QP distribution."
+              "reason": "Buffers 60 frames ahead (2.5 seconds at 24 fps) so rate control can anticipate complexity shifts, fades, and lighting transitions before choosing frame quantizers."
             },
             "psy-rd": {
               "value": 2.0,
-              "reason": "Controls psychovisual Rate-Distortion optimization; lowered to 2.0 to retain high-fidelity detail while strictly preventing 'ringing' or mosquito noise around sharp, high-contrast digital outlines."
+              "reason": "Sets psychovisual rate-distortion optimization to 2.0 (the x265 default) to retain perceptual edge and detail sharpness without over-pushing psychovisual distortion."
             },
             "psy-rdoq": {
               "value": 1.5,
-              "reason": "Sets psychovisual quantization offsets; anchors fine textures and prevents 'smearing' during the quantization pass without introducing artificial noise into clean, flat paint layers."
+              "reason": "Increases psychovisual RDOQ to 1.5 (above the 1.0 default) to help retain perceptual texture energy and reduce quantization smoothing on fine details."
             },
             "deblock": {
               "value": [-2, -2],
-              "reason": "Applies a custom industrial sharpening bias; overrides default 'tune animation' smoothing to maintain character line-art 'bite' and prevent macroblocking in dark or complex transitions."
+              "reason": "Sets luma and chroma loop-filter offsets to -2:-2 to reduce loop-filter smoothing along linework and fine details while retaining some blocking control."
             },
             "me": {
               "value": "star",
-              "reason": "Invokes the Star-Search motion estimation algorithm; provides superior vector tracking for the complex transformations and fluid camera pans found in modern high-budget animation."
+              "reason": "Selects the star motion-estimation search method for thorough motion-vector search across camera pans and moving animation elements."
             },
             "merange": {
               "value": 57,
-              "reason": "Extends the spatial search radius for motion vectors; vital for tracking fast-moving particles, digital debris, and rapid camera movement without incurring prediction failures."
+              "reason": "Sets the motion search range to 57 (the x265 default) to cover larger motion displacements at 720p without excessive search overhead."
             },
             "sao": {
               "value": 0,
-              "reason": "Strictly disables Sample Adaptive Offset; prevents the 'oil-painting' effect and loss of fine texture caused by x265's internal blur-filter, ensuring archival-grade transparency."
+              "reason": "Disables Sample Adaptive Offset (sao=0) to avoid SAO smoothing and edge/texture softening in 720p animation."
             },
             "bframes": {
               "value": 6,
-              "reason": "Defines the maximum consecutive B-frame count; optimized for the predictable temporal patterns of digital animation to maximize compression efficiency without compromising frame-type stability."
+              "reason": "Allows up to 6 consecutive B-frames to improve temporal compression efficiency across repeated or slow-moving animation frames."
             },
             "weightb": {
               "value": 1,
-              "reason": "Enables weighted prediction for B-frames; significantly improves compression efficiency and visual smoothness during digital cross-fades, dissolves, and lighting-shift sequences."
+              "reason": "Enables weighted prediction for B-frames (weightb=1) to improve motion compensation during fades, dissolves, and brightness transitions."
             },
             "cbqpoffs": {
               "value": -1,
-              "reason": "Deepens blue-channel chroma precision; offsets the quantization parameter to prioritize color accuracy in the blue spectrum, protecting against chroma starvation in vibrant digital backgrounds."
+              "reason": "Applies a -1 quantization parameter offset to Cb (blue-difference chroma) to lower chroma QPs and allocate more bits to blue/cyan color detail."
             },
             "crqpoffs": {
               "value": -1,
-              "reason": "Deepens red-channel chroma precision; ensures high-fidelity color reproduction in the red spectrum, preventing 'bleeding' or loss of detail in character skin tones and warm-toned FX."
+              "reason": "Applies a -1 quantization parameter offset to Cr (red-difference chroma) to lower chroma QPs and allocate more bits to red/warm color detail."
             }
           }
         },
-        "ANIME_VINTAGE_DARK": {
-          "//_profile_target": "Hand-painted cel animation with film-era scanning artifacts and dark palettes.",
+        "ANIME_VINTAGE_DARK_720": {
+          "//_profile_target": "Archival 720p 10-bit SDR; hand-painted cel animation with dark palettes and film-era grain or scanning artifacts.",
+          "standard": {
+            "//_resolution": "Standardized 720p archival target (1280x720) to retain cel detail and shadow gradations while controlling grain and noise overhead.",
+            "resolution": "1280:720"
+          },
           "vitals": {
             "qcomp": {
               "value": 0.7,
-              "reason": "Aggressive bit-distribution curve; provides a high baseline to accommodate the unpredictable temporal variance of hand-drawn cels and organic film-era flicker."
+              "reason": "Sets curve compression to 0.7 (above the 0.60 default) so higher-complexity, grain-heavy frames receive more bits relative to simpler frames during rate control."
             },
             "aq-mode": {
               "value": 3,
-              "reason": "Invokes Dark-Bias Adaptive Quantization; prioritizes bit allocation in low-luma regions to eliminate banding and macroblocking in murky backgrounds common to vintage noir aesthetics."
+              "reason": "Uses auto-variance with bias to dark frames (aq-mode 3) to direct more bits toward dark regions and murky shadow gradients where banding is more visible."
             },
             "aq-strength": {
               "value": 1.0,
-              "reason": "Establishes a robust shadow-protection baseline; prevents 'shadow crushing' in deep blacks while allowing the flicker_protocol to scale luma protection dynamically."
+              "reason": "Sets adaptive quantization strength to 1.0 (the x265 default) to balance bit allocation toward low-variance and dark regions without over-shifting bits away from detailed areas."
             },
             "rc-lookahead": {
               "value": 80,
-              "reason": "Extended 80-frame foresight window; essential for analyzing grain patterns and 'gate-weave' across multiple GOPs to prevent shadow-pulsing and GOP breathing."
+              "reason": "Buffers 80 frames ahead (about 3.33 seconds at 24 fps) so rate control can anticipate complexity shifts, fades, and dark-to-bright transitions across a wider window."
             },
             "qg-size": {
               "value": 8,
-              "reason": "Forces an ultra-fine 8x8 quantization grid; maximizes temporal stability in grainy dark scenes by allowing granular bit adjustments, stopping noise from 'crawling' across the frame."
+              "reason": "Sets the quantization group size to 8x8 for finer localized QP adaptation across 720p grain and detail at the cost of higher encoding overhead."
             },
             "psy-rd": {
               "value": 1.5,
-              "reason": "Balances texture retention with line stability; prevents 'ringing' on thick vintage ink lines while ensuring original film grain is preserved as a textured layer rather than being smoothed."
+              "reason": "Sets psychovisual rate-distortion optimization to 1.5 (below the 2.0 default) to moderate psychovisual energy boosting on noisy or scanned vintage material while retaining edge sharpness."
             },
             "psy-rdoq": {
               "value": 1.0,
-              "reason": "Anchors cel-grain to the frame registry; prevents 'temporal shimmering' by using a conservative sharpening bias that avoids over-processing organic film-era scanning artifacts."
+              "reason": "Enables psychovisual RDOQ at 1.0 to retain perceptual texture energy and reduce quantization smoothing across frames."
             },
             "deblock": {
               "value": [-1, -1],
-              "reason": "Light-touch industrial smoothing; protects murky gradients without erasing the micro-textures of hand-painted backgrounds or original cel-paint stroke detail."
+              "reason": "Sets luma and chroma loop-filter offsets to -1:-1 to keep mild deblocking active on dark/scanned gradients while retaining more line and texture detail than the 0:0 default."
             },
             "me": {
               "value": "star",
-              "reason": "Utilizes Star-Search motion estimation; critical for tracking the erratic 'gate-weave' and slight frame-jitter inherent in vintage film scans."
+              "reason": "Selects the star motion-estimation search method for thorough motion-vector search across pans, camera movement, and scanned frames."
             },
             "merange": {
               "value": 57,
-              "reason": "Extended search radius for high-fidelity motion tracking; ensures that fast-moving vintage effects or pans don't suffer from prediction failure due to film noise."
+              "reason": "Sets the motion search range to 57 (the x265 default) to cover larger displacements at 720p without excessive search overhead."
             },
             "sao": {
               "value": 0,
-              "reason": "Mandatory disablement for archival cel fidelity; prevents 'oil-painting' smearing of dark backgrounds and protects the integrity of the original film-grain structure."
+              "reason": "Disables Sample Adaptive Offset (sao=0) to avoid SAO smoothing over fine grain, ink lines, and subtle background textures."
             },
             "cbqpoffs": {
               "value": -2,
-              "reason": "Surgical blue-channel chroma precision boost; eliminates chroma-noise and 'purple swimming' artifacts in deep shadows, a common failure point in vintage dark palettes."
+              "reason": "Applies a -2 quantization parameter offset to Cb (blue-difference chroma) to lower chroma QPs and allocate more bits to blue/cyan color detail in dark scenes."
             },
             "crqpoffs": {
               "value": -1,
-              "reason": "Deepens red-channel precision; maintains color stability in low-light environments, protecting character skin tones and warm-toned cel paint from desaturation."
+              "reason": "Applies a -1 quantization parameter offset to Cr (red-difference chroma) to lower chroma QPs and allocate extra bits to red/warm tones and skin tones."
             },
             "bframes": {
               "value": 8,
-              "reason": "Extended B-frame buffer; handles the temporal redundancy of static vintage backgrounds more efficiently, freeing up bits for the complex grain layers."
+              "reason": "Allows up to 8 consecutive B-frames to improve temporal compression efficiency across static or slow-moving cel backgrounds."
             },
             "weightb": {
               "value": 1,
-              "reason": "Enables weighted B-frame prediction; vital for smooth reproduction of the organic fades and cross-dissolves common in hand-painted opening/ending sequences."
+              "reason": "Enables weighted prediction for B-frames (weightb=1) to improve motion compensation during fades, cross-dissolves, and brightness shifts."
             },
             "nr-inter": {
               "value": 400,
-              "reason": "Temporal low-pass filter; activated at a baseline of 400 to soften non-persistent noise between frames, effectively flattening bitrate spikes caused by excessive film grain without damaging static detail."
+              "reason": "Sets inter-frame noise reduction strength to 400 to apply temporal noise filtering to high-frequency transform coefficients across inter frames and help contain grain-driven bitrate spikes."
             }
           }
         },
-        "CGI_HYBRID": {
-          "//_profile_target": "3D rendered animation with complex lighting and simulated textures (e.g., Pixar style).",
+        "DVD_ANIME_480": {
+          "//_profile_target": "480p 10-bit SDR archival for DVD/MPEG-2 remuxes; balances line clarity against legacy source noise and file-size bloat.",
+          "standard": {
+            "//_resolution": "Native 480p DVD target (854x480) to avoid unnecessary upscaling and preserve source characteristics.",
+            "resolution": "854:480"
+          },
           "vitals": {
             "qcomp": {
               "value": 0.65,
-              "reason": "Optimized compression curve for 3D motion vectors; provides a balanced baseline for volumetric lighting while allowing efficiency_audit to tighten to 0.60 if high-bitrate bloom bloat is detected."
+              "reason": "Sets curve compression to 0.65 (above the 0.60 default) so higher-complexity, noisy DVD frames receive more bits relative to simpler frames during rate control."
             },
             "aq-mode": {
-              "value": 2,
-              "reason": "Deploys Auto-Variance Adaptive Quantization; prevents over-allocation of bits to 'clean' 3D gradients and bloom, redirecting bit-budget to high-frequency simulated textures."
+              "value": 3,
+              "reason": "Uses auto-variance with bias to dark frames (aq-mode 3) to direct more bits toward dark regions and smooth shadow gradients where banding is more visible."
             },
             "aq-strength": {
-              "value": 0.8,
-              "reason": "Modulates AQ intensity; lowered to 0.8 to prevent 'pixel-shimmer' on high-precision geometry edges and sub-pixel details, adjusted dynamically by the specular_stability trigger."
+              "value": 0.75,
+              "reason": "Sets adaptive quantization strength to 0.75 (below the 1.0 default) to apply dark-region and variance protection without over-allocating bits to noisy DVD blocks."
+            },
+            "rc-lookahead": {
+              "value": 80,
+              "reason": "Buffers 80 frames ahead (about 3.33 seconds at 24 fps or 2.67 seconds at 30 fps) so rate control can anticipate complexity shifts, cuts, and fades across a wider window."
             },
             "qg-size": {
-              "value": 32,
-              "reason": "Stabilizes smooth 3D lighting and atmospheric bloom; utilizes a larger 32x32 grid to prevent 'pulsing' in large areas of uniform color (like skyboxes), baseline for trigger_cgi_bloat upgrade to 64."
+              "value": 16,
+              "reason": "Sets the quantization group size to 16x16 to balance localized bit adaptation with encoding speed on upscaled 720p DVD frames."
             },
             "psy-rd": {
-              "value": 2.0,
-              "reason": "Maintains texture sharpness; keeps simulated surfaces like fabric and skin pores sharp without inducing ringing around character silhouettes, reduced if high-frequency geometry begins to vibrate."
+              "value": 1.4,
+              "reason": "Sets psychovisual rate-distortion optimization to 1.4 (below the 2.0 default) to temper perceptual detail boosting on noisy MPEG-2 sources while retaining edge sharpness."
             },
             "psy-rdoq": {
               "value": 1.0,
-              "reason": "Anchors quantization precision; prevents the 'softening' of edges in modern 3D-to-2D hybrid renders where sharp cel-shading meets volumetric depth."
+              "reason": "Enables psychovisual RDOQ at 1.0 to retain perceptual texture energy and help stabilize quantization across frames without excessive distortion bias."
             },
             "deblock": {
-              "value": [-2, -2],
-              "reason": "Baseline for 3D shadow dither management; applies light sharpening to character edges while ensuring that subtle shadow transitions do not macroblock during complex lighting shifts."
+              "value": [-1, -1],
+              "reason": "Sets luma and chroma loop-filter offsets to -1:-1 to keep mild deblocking active on legacy compression artifacts while retaining more line and texture detail than the 0:0 default."
             },
             "me": {
               "value": "star",
-              "reason": "Utilizes Star-Search for precise tracking of mathematically linear 3D motion and complex parallax shifts, ensuring that textured objects remain stable during camera pans."
+              "reason": "Selects the star motion-estimation search method for thorough motion-vector search across camera pans and moving subjects."
             },
             "merange": {
               "value": 57,
-              "reason": "Extended search radius to accommodate high-velocity 3D camera movement and complex object intersections without incurring motion-vector failure."
+              "reason": "Sets the motion search range to 57 (the x265 default) to cover larger displacements at 720p without excessive search overhead."
             },
             "sao": {
               "value": 0,
-              "reason": "Hard-disabled to protect micro-textures (fabric/pores/hair); prevents Sample Adaptive Offset from smoothing high-end renders into a generic 'plastic' look."
+              "reason": "Disables Sample Adaptive Offset (sao=0) to avoid SAO smoothing over fine lines, textures, and subtle gradients."
             },
             "bframes": {
-              "value": 10,
-              "reason": "Maximum consecutive B-frame buffer; capitalizes on the highly predictable nature of 3D-rendered motion to maximize archival compression efficiency."
-            },
-            "rc-lookahead": {
-              "value": 60,
-              "reason": "Extended rate-control window; essential for anticipating rapid changes in volumetric lighting, depth-of-field shifts, and complex parallax transitions."
-            },
-            "cbqpoffs": {
-              "value": -1,
-              "reason": "Deepens blue-channel precision; vital for maintaining the integrity of atmospheric fog, volumetric skyboxes, and blue-toned subsurface scattering."
-            },
-            "crqpoffs": {
-              "value": -1,
-              "reason": "Maintains red-channel volume; ensures high-fidelity reproduction of subsurface scattering in organic skin tones and warm-toned global illumination."
+              "value": 8,
+              "reason": "Allows up to 8 consecutive B-frames to improve temporal compression efficiency across static or slow-moving anime frames."
             },
             "weightb": {
               "value": 1,
-              "reason": "Enables weighted B-frame prediction; critical for accurately rendering smooth 3D lighting transitions, shadow crawls, and atmospheric cross-fades."
+              "reason": "Enables weighted prediction for B-frames (weightb=1) to improve motion compensation during fades, dissolves, and brightness shifts."
+            },
+            "cbqpoffs": {
+              "value": -1,
+              "reason": "Applies a -1 quantization parameter offset to Cb (blue-difference chroma) to lower chroma QPs and allocate more bits to blue/cyan color detail."
+            },
+            "crqpoffs": {
+              "value": -1,
+              "reason": "Applies a -1 quantization parameter offset to Cr (red-difference chroma) to lower chroma QPs and allocate more bits to red/warm color detail."
+            },
+            "nr-inter": {
+              "value": 250,
+              "reason": "Sets inter-frame noise reduction strength to 250 to apply moderate temporal filtering to high-frequency transform coefficients across inter frames."
+            }
+          }
+        },
+        "CGI_HYBRID_720": {
+          "//_profile_target": "720p 10-bit SDR archival for CGI and 3D/2D hybrid animation with complex lighting and simulated textures.",
+          "standard": {
+            "//_resolution": "Standardized 720p archival target (1280x720) to preserve 3D lighting, shading, and surface detail while keeping bitrate efficient.",
+            "resolution": "1280:720"
+          },
+          "vitals": {
+            "qcomp": {
+              "value": 0.65,
+              "reason": "Sets curve compression to 0.65 (above the 0.60 default) so higher-complexity, detail-dense frames receive more bits relative to simpler frames during rate control."
+            },
+            "aq-mode": {
+              "value": 2,
+              "reason": "Selects auto-variance Adaptive Quantization (aq-mode 2) to adapt quantization groups using frame variance so bits are distributed across varying texture and lighting detail."
+            },
+            "aq-strength": {
+              "value": 0.8,
+              "reason": "Sets adaptive quantization strength to 0.8 (below the 1.0 default) to moderate bit shifts toward lower-variance regions without over-allocating bits away from crisp edges."
+            },
+            "qg-size": {
+              "value": 32,
+              "reason": "Sets the quantization group size to 32x32 to group rate-control QP decisions across larger blocks on smooth 720p lighting and gradients while reducing per-block overhead."
+            },
+            "psy-rd": {
+              "value": 2.0,
+              "reason": "Sets psychovisual rate-distortion optimization to 2.0 (the x265 default) to retain perceptual edge and surface detail without over-pushing psychovisual distortion."
+            },
+            "psy-rdoq": {
+              "value": 1.0,
+              "reason": "Enables psychovisual RDOQ at 1.0 to retain perceptual texture energy and reduce quantization smoothing across frames."
+            },
+            "deblock": {
+              "value": [-2, -2],
+              "reason": "Sets luma and chroma loop-filter offsets to -2:-2 to reduce loop-filter smoothing along crisp edges and textures while keeping mild blocking control."
+            },
+            "me": {
+              "value": "star",
+              "reason": "Selects the star motion-estimation search method for thorough motion-vector search across camera pans, parallax, and moving objects."
+            },
+            "merange": {
+              "value": 57,
+              "reason": "Sets the motion search range to 57 (the x265 default) to cover larger displacements at 720p without excessive search overhead."
+            },
+            "sao": {
+              "value": 0,
+              "reason": "Disables Sample Adaptive Offset (sao=0) to avoid SAO smoothing over fine textures, edges, and subtle shading."
+            },
+            "bframes": {
+              "value": 10,
+              "reason": "Allows up to 10 consecutive B-frames to improve temporal compression efficiency across predictable or slow-moving 3D frames."
+            },
+            "rc-lookahead": {
+              "value": 60,
+              "reason": "Buffers 60 frames ahead (2.5 seconds at 24 fps) so rate control can anticipate complexity shifts, fades, and lighting changes before choosing frame quantizers."
+            },
+            "cbqpoffs": {
+              "value": -1,
+              "reason": "Applies a -1 quantization parameter offset to Cb (blue-difference chroma) to lower chroma QPs and allocate more bits to blue/cyan color detail."
+            },
+            "crqpoffs": {
+              "value": -1,
+              "reason": "Applies a -1 quantization parameter offset to Cr (red-difference chroma) to lower chroma QPs and allocate more bits to red/warm color detail."
+            },
+            "weightb": {
+              "value": 1,
+              "reason": "Enables weighted prediction for B-frames (weightb=1) to improve motion compensation during fades, dissolves, and brightness shifts."
+            }
+          }
+        },
+        "ANIME_WEB_720": {
+          "//_profile_target": "Archival 720p 10-bit SDR for compressed WEB-DL/WEB-Rip anime; balances detail retention against streaming compression noise and dark-scene banding.",
+          "standard": {
+            "//_resolution": "Standardized 720p archival target (1280x720) to preserve crisp linework and color accuracy while maintaining compact archival sizes.",
+            "resolution": "1280:720"
+          },
+          "vitals": {
+            "qcomp": {
+              "value": 0.65,
+              "reason": "Sets curve compression to 0.65 (above the 0.60 default) so higher-complexity or dark action frames receive more bits relative to simpler frames during rate control."
+            },
+            "aq-mode": {
+              "value": 3,
+              "reason": "Uses auto-variance with bias to dark frames (aq-mode 3) to direct more bits toward dark regions and smooth shadow gradients where streaming banding is more visible."
+            },
+            "aq-strength": {
+              "value": 0.85,
+              "reason": "Sets adaptive quantization strength to 0.85 (below the 1.0 default) to apply dark-region and variance protection without over-allocating bits to noisy or blocky web regions."
+            },
+            "rc-lookahead": {
+              "value": 60,
+              "reason": "Buffers 60 frames ahead (2.5 seconds at 24 fps) so rate control can anticipate complexity shifts, cuts, and fades before choosing frame quantizers."
+            },
+            "psy-rd": {
+              "value": 1.5,
+              "reason": "Sets psychovisual rate-distortion optimization to 1.5 (below the 2.0 default) to temper perceptual detail boosting on compressed WEB-DL/WEB-Rip sources while retaining line sharpness."
+            },
+            "psy-rdoq": {
+              "value": 1.0,
+              "reason": "Enables psychovisual RDOQ at 1.0 to retain perceptual texture energy and help stabilize quantization across frames."
+            },
+            "deblock": {
+              "value": [-1, -1],
+              "reason": "Sets luma and chroma loop-filter offsets to -1:-1 to keep mild deblocking active on web compression artifacts while retaining more line and texture detail than the 0:0 default."
+            },
+            "me": {
+              "value": "star",
+              "reason": "Selects the star motion-estimation search method for thorough motion-vector search across camera pans and moving subjects."
+            },
+            "merange": {
+              "value": 57,
+              "reason": "Sets the motion search range to 57 (the x265 default) to cover larger displacements at 720p without excessive search overhead."
+            },
+            "sao": {
+              "value": 0,
+              "reason": "Disables Sample Adaptive Offset (sao=0) to avoid SAO smoothing over fine linework and subtle details."
+            },
+            "bframes": {
+              "value": 6,
+              "reason": "Allows up to 6 consecutive B-frames to improve temporal compression efficiency across static or slow-moving animation frames."
+            },
+            "weightb": {
+              "value": 1,
+              "reason": "Enables weighted prediction for B-frames (weightb=1) to improve motion compensation during fades, dissolves, and brightness shifts."
+            },
+            "cbqpoffs": {
+              "value": -1,
+              "reason": "Applies a -1 quantization parameter offset to Cb (blue-difference chroma) to lower chroma QPs and allocate more bits to blue/cyan color detail."
+            },
+            "crqpoffs": {
+              "value": -1,
+              "reason": "Applies a -1 quantization parameter offset to Cr (red-difference chroma) to lower chroma QPs and allocate more bits to red/warm color detail."
             }
           }
         }

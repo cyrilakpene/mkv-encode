@@ -4,6 +4,11 @@ from datetime import datetime, timezone
 from common.workspace import initialize_user_workspace  # type: ignore[import-not-found]
 from security.hardened_binaries import resolve_hardened_binaries  # type: ignore[import-not-found]
 from database.json_pipeline import JSONDatabasePipeline  # type: ignore[import-not-found]
+from core.constant.telemetry.calculations.global_calcs import (
+    source_mbps,  # type: ignore[import-not-found]
+    bitrate_mbps,  # type: ignore[import-not-found]
+    calc_global_shrink_factor,  # type: ignore[import-not-found]
+)
 
 
 # ROBUST BITRATE CONVERSION FUNCTION
@@ -91,6 +96,16 @@ class BaseConfig:
         "Other",
     ]
 
+    SOURCE_PATH_SCHEMA_EXTENSIONS: list[str] = [
+        "mkv",
+        "mp4",
+        "webm",
+        "m2ts",
+        "ts",
+        "avi",
+        "mov",
+    ]
+
     NAMING_CONVENTION_TEMPLATES: dict[str, str] = {
         "series_title": "{name}_s{season:02d}",
         "mini_series_title": "{name}_limited_{year}",
@@ -105,7 +120,8 @@ class BaseConfig:
         "identity_entry": "category.{media_type}.identity.{series_job_id}",
         "encode_root": "encodes.{media_type}.{series_job_id}",
         "encode_entry": "encodes.{media_type}.{series_job_id}.{episode_job_id}",
-        "standard_path": "project_info.standard",
+        "resolution_path": "categories.{category}.sub_types.{profile}.standard",
+        "crf_path": "project_info.standard",
         "vitals_path": "categories.{category}.sub_types.{profile}.vitals",
         "suggestions_path": "project_info.standard.suggestions.type_specific_logic.{category}.{profile}",
         "global_constraints": "project_info.standard.suggestions.global_constraints",
@@ -229,6 +245,7 @@ class BaseConfig:
             "label": "Enter the path to the video file (movies, anime, shorts, etc.)",
             "cast": "path",
             "is_file": True,
+            "extensions": SOURCE_PATH_SCHEMA_EXTENSIONS,
             "critical": True,
         }
     ]
@@ -269,21 +286,28 @@ class BaseConfig:
     }
 
     UNIT_CONFIGS: list[dict[str, Any]] = [
-        {"keys": ["i_bitrate", "p_bitrate", "b_bitrate", "bitrate"], "unit": "kb/s"},
         {
             "keys": ["audio.primary.bitrate", "audio.secondary.bitrate"],
             "unit": "kb/s",
             "formula": _covert_bitrate,
         },
+        {"keys": ["i_bitrate", "p_bitrate", "b_bitrate", "bitrate"], "unit": "kb/s"},
         {"keys": ["duration"], "unit": "s"},
         {"keys": ["width", "height"], "unit": "px"},
         {"keys": ["fps"], "unit": "fps"},
         {"keys": ["bit_depth"], "unit": "bit"},
         {"keys": ["sampling_rate"], "unit": "Hz"},
         {"keys": ["luma_weight_pct", "chroma_weight_pct"], "unit": "%"},
-        {"keys": ["compression_ratio"], "unit": ":1 (ratio)"},
+        {"keys": ["compression_ratio"], "unit": ":1 (ratio)", "compact": True},
     ]
 
+    RE_SOURCE_BPS = r"(?ms)(?:^|\n)\s*Stream\s+#0:0(?:\([^)]*\))?:\s*Video:.*?^\s*BPS(?:-[\w-]+)?\s*:\s*(\d+)"
+    RE_SOURCE_BITRATE_KBPS = (
+        r"(?mi)(?:^|\n)\s*Duration:[^\n]*?\bbitrate:\s*(\d+(?:\.\d+)?)\s*kb/s"
+    )
+    RE_SOURCE_BITRATE_MBPS = (
+        r"(?mi)(?:^|\n)\s*Duration:[^\n]*?\bbitrate:\s*(\d+(?:\.\d+)?)\s*(?:Mb/s|Mbps)"
+    )
     RE_FRAME_I = r"frame I:\s+(\d+),\s+Avg QP:([\d\.]+)\s+kb/s:\s+([\d\.]+)"
     RE_FRAME_P = r"frame P:\s+(\d+),\s+Avg QP:([\d\.]+)\s+kb/s:\s+([\d\.]+)"
     RE_FRAME_B = r"frame B:\s+(\d+),\s+Avg QP:([\d\.]+)\s+kb/s:\s+([\d\.]+)?"
@@ -294,6 +318,21 @@ class BaseConfig:
 
     X265_INDUSTRIAL_METRICS: dict[str, dict[str, dict[str, Any]]] = {
         "metrics": {
+            "source_bps_raw": {
+                "regex": RE_SOURCE_BPS,
+                "group": 1,
+                "default": 0,
+            },
+            "source_bitrate_kbps": {
+                "regex": RE_SOURCE_BITRATE_KBPS,
+                "group": 1,
+                "default": 0.0,
+            },
+            "source_bitrate_mbps": {
+                "regex": RE_SOURCE_BITRATE_MBPS,
+                "group": 1,
+                "default": 0.0,
+            },
             "frame_i": {
                 "regex": RE_FRAME_I,
                 "group": (1, 2, 3),
@@ -319,7 +358,14 @@ class BaseConfig:
                 "group": (1, 2, 3),
                 "default": [0, 0.0, 0.0],
             },
-        }
+        },
+        "calculations": {
+            "global": {
+                "source_mbps": source_mbps,
+                "bitrate_mbps": bitrate_mbps,
+                "shrink_factor": calc_global_shrink_factor,
+            }
+        },
     }
 
 

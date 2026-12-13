@@ -250,7 +250,7 @@ def prepare_environment(prod_path: str, dev_path: str | None = None) -> None:
 # We initialize the security pipeline to enforce root execution prerequisites
 # and resolve the real invoking user metadata before continuing execution.
 # [>] RESOLVING SECURITY CONTEXT
-_user, _user_info = initialize_security_context()
+user, user_info = initialize_security_context()
 
 # ENVIRONMENT RESOLUTION PIPELINE: MODULE PATH INJECTION
 # We configure sys.path dynamically, attempting to mount the local development

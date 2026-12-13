@@ -1,10 +1,10 @@
 import sys
 from typing import Any
 
-from interface.status_reporter import report_status  # type: ignore[import-not-found]
+from interface.status_reporter import report_status, LogContext  # type: ignore[import-not-found]
 from interface.user_input import UserCancelError  # type: ignore[import-not-found]
 from interface.cli_router import create_cli_router  # type: ignore[import-not-found]
-from security.runtime_pkg import log_path  # type: ignore[import-not-found]
+from security.runtime_pkg import log_path, context  # type: ignore[import-not-found]
 from core.pipeline import run_pipeline  # type: ignore[import-not-found]
 
 
@@ -21,7 +21,7 @@ def main() -> None:
     cli_config: dict[str, Any] = {
         "name": "mkv-encode",
         "description": "mkv-encode orchestrator subsystem",
-        "version": "1.0.0",
+        "version": "1.1.0",
         "default_handler": run_pipeline,
     }
     try:
@@ -38,7 +38,20 @@ def main() -> None:
         report_status(
             state="fail",
             message=f"{err}",
-            log_path=log_path,
+            context=LogContext(
+                component="main",
+                log_path=log_path,
+                trace_id="main",
+                actor=context.get("user"),
+                exception=str(err),
+                payload={
+                    "app_name": cli_config["name"],
+                    "version": cli_config["version"],
+                    "error": "unhandled_exception",
+                    "error_type": type(err).__name__,
+                    "exit_code": 1,
+                },
+            ),
         )
         sys.exit(1)
 

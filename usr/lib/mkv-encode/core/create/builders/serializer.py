@@ -15,8 +15,13 @@ def serialize_parameter(key: str, val: Any) -> str | None:
         val (Any): The corresponding parameter value to serialize.
 
     Returns:
-        str | None: The formatted 'key=value' string, or None if the value is null.
+        str | None: The formatted 'key=value' string, or None if the value is null or empty.
     """
+    # NULL & EMPTY VALUE PROTECTION
+    # Skips parameter serialization and returns None for undefined, null, or blank values.
+    if val is None or val == "":
+        return None
+
     # HYPHENATION NORMALIZATION
     # Converts JSON-compliant underscores to x265-compliant hyphens (e.g., 'aq_mode' becomes 'aq-mode').
     clean_key: str = str(key).replace("_", "-")
@@ -25,7 +30,9 @@ def serialize_parameter(key: str, val: Any) -> str | None:
 
     if isinstance(val, list):
         # LIST SERIALIZATION: COMMA-DELIMITED MAPPING
-        # Maps list items (e.g., [1, 2]) into a comma-delimited string for multi-value parameters like deblock.
+        # Maps list items (e.g., [-1, -1]) into a comma-delimited string for multi-value parameters like deblock.
+        if not val:
+            return None
         new_val = cast(list[int], val)
         formatted_val = ",".join(map(str, new_val))
 
@@ -33,11 +40,6 @@ def serialize_parameter(key: str, val: Any) -> str | None:
         # BOOLEAN SERIALIZATION: BINARY FLAG CONVERSION
         # Converts Python booleans (True/False) to x265 binary standard values (1/0).
         formatted_val = "1" if val else "0"
-
-    elif val is None:
-        # NULL-VALUE PROTECTION
-        # Skips parameter serialization and returns None for undefined or null values.
-        return None
 
     else:
         # DEFAULT STRING CASTING
