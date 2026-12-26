@@ -125,4 +125,4 @@ This project is licensed under the MIT License. See [LICENSE](LICENSE).
 
 ## Maintainer
 
-Cyril Sokope (`cyrilakpene@gmail.com`)
+Cyril Sokpoe (`cyrilakpene@gmail.com`)
