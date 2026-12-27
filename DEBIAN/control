@@ -3,7 +3,7 @@ Version: 1.1.1
 Section: utils
 Priority: optional
 Architecture: all
-Maintainer: Cyril Sokope <cyrilakpene@gmail.com>
+Maintainer: Cyril Sokpoe <cyrilakpene@gmail.com>
 Depends: python3 (>= 3.10), ffmpeg, x265, mpv
 Homepage: https://github.com/cyrilakpene/mkv-encode
 Description: Professional-grade CLI orchestrator for media encoding
